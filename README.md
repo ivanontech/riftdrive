@@ -15,6 +15,29 @@ A voice-first assistant for the Mac. Press Talk, say what you want, and it works
 
 You need a Mac with Apple silicon (M1 or newer), macOS 26 or later, and US English for Talk. You can type instead.
 
+## Features
+Real use so far is one person's Mac. "Offline" means tests with a pretend Mac and made-up requests, not real use.
+
+| Feature | What it does | Modes | Tested |
+|---|---|---|---|
+| **Talk or type** | Press Talk and speak, or type. macOS turns speech into text on your Mac | All | Real use with 0.23.7. It answered a TV twice |
+| **Works in your apps** | Reads the window in front, then clicks, types, scrolls and uses menus. The model can send up to eight steps at once; then it looks again | Ask, Go | One real web task with 0.23.7. Long tasks offline only |
+| **Simple commands without AI** | "Open Notes", "Scroll down" or "Go to YouTube" run without asking a model | Ask, Go | Offline |
+| **Follow-ups** | "Now make it shorter" can point to an earlier request. Older parts of a long conversation are shortened | All | Offline |
+| **Task list** | Ask for something else meanwhile and it comes next. After a pause, say "continue the task" | Ask, Go | Offline |
+| **Memory** | "Remember that I like short replies." It also learns preferences by itself and tells you. You can edit, delete or switch off what it saved | All | Offline. It can miss or misread things |
+| **Skills** | Save steps under a name, such as Morning Setup, and say "Run Morning Setup". It can also learn a skill from tasks it did for you | Ask, Go | Offline |
+| **Your choice of AI** | Claude, ChatGPT, Grok or your own server, see [below](#your-ai-account) | All | Real use with a Claude plan only |
+
+**Modes**, under *Use This Mac*:
+- **Chat Only** answers and does not work in your apps. It starts this way.
+- **Ask Before Each Step** shows a step and waits for you. Only scrolling, waiting and small pointer moves can go ahead without a question.
+- **Go** does not ask before a step. It is on by itself once you allow riftdrive to control your Mac, unless you choose another mode.
+
+**Memories and skills are not private from your AI company.** Saved memories and matching skills go along with your requests from the start, and learning sends extra requests. Both can be turned off under *Memory*.
+
+riftdrive is set to refuse System Settings, Keychain Access, Apple Passwords, 1Password, Bitwarden, Dashlane and LastPass. Other password apps are not on the list.
+
 ## Your AI account
 riftdrive has no AI model of its own and comes with no account or key. Set up **one** of these:
 | Choice | What you need | Who charges you |
