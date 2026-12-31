@@ -97,10 +97,10 @@ struct DiveMenuFacts {
         m.addItem(.separator())
         sub("Text Color", "circle.lefthalf.filled") { s in
             for (n, w) in ["Automatic", "White on Dark", "Black on Light"].enumerated() { add(w, tick: f.tone == n, to: s) { [host] in host.tone(n) } }
-        }.subtitle = f.tone == 0 ? "Dark, unless Watch shows a light background" : "Your choice, on any background"
+        }.subtitle = f.tone == 0 ? "Bar: dark, unless Watch shows a light page. Replies: like macOS" : "Your choice, on any background"
         sub("Reply Background", "rectangle.dashed") { s in
             for (n, w) in ReplyPanel.backs.enumerated() { add(w, tick: f.replyBack == n, to: s) { [host] in host.replyBack(n) } }
-        }.subtitle = f.replyBack == 0 ? "Without Watch, the background is not known, so a dark panel is used" : ReplyPanel.backs[f.replyBack]
+        }.subtitle = f.replyBack == 0 ? "See-through; its shade follows the page. Needs no Watch" : ReplyPanel.backs[f.replyBack]
         sub("Reply Text Size", "textformat.size") { s in
             for (w, v) in ReplyPanel.sizes { add(w, tick: f.replySize == v, to: s) { [host] in host.replySize(v) } }
         }

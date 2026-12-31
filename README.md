@@ -1,5 +1,8 @@
 # riftdrive
 
+> [!IMPORTANT]
+> **This is the `next` branch, for test builds.** They have had less real use than the version most people should take. That one is **[0.23.8](https://github.com/ivanontech/riftdrive/releases/tag/v0.23.8)**, described on the [main page](https://github.com/ivanontech/riftdrive). What is different here: [0.23.9 test 1](docs/releases/0.23.9-test1.md). The rest of this page was written for 0.23.8.
+
 A voice-first assistant for the Mac. Press Talk, say what you want, and it works in your apps with the AI model you choose. It costs nothing and needs no riftdrive key. **You bring your own AI account.**
 
 **Website:** [www.riftdrive.com](https://www.riftdrive.com)
