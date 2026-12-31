@@ -1,0 +1,54 @@
+# Privacy: what leaves your Mac
+
+This describes riftdrive 0.23.8. It follows [riftdrive.com/privacy](https://www.riftdrive.com/privacy), which was written for 0.23.6. New since then: Check for Updates asks GitHub.
+
+- riftdrive works on your Mac. **We do not receive your requests, your screen, your memories or your keys.** There is no tracking.
+- **The AI company you choose does receive text from you**, and more of it than just your question.
+- Learning, and sending your saved memories along, are on from the start. You can turn both off.
+
+## It depends on the mode
+| Mode | Screen text sent |
+|---|---|
+| Chat Only | No new screen text. What an earlier task noted from your screen can still be in the conversation |
+| Ask Before Each Step, Go | Yes, during tasks in your apps |
+
+Your words, the conversation, the task list, memories, skills and learning work the same way in all three. **Words the microphone picked up by mistake, from a TV or another person, can go along as if you had said them.**
+
+## What goes to the AI model with each request
+One task can take many requests.
+
+| What | At most |
+|---|---|
+| What you ask, with your corrections | In full |
+| This conversation, older parts shortened | About 48,000 characters |
+| The end of the conversation before, if it was with the same AI model within a day | About 12,000 characters |
+| A list of your tasks and how far each one got | The last six, and up to six older ones that are still open |
+| In your apps: text and controls of the front window, its title and web address, and the names of open apps | About 24,000 characters, and 20 app names |
+| Text from earlier screens of the same task | About 14,000 characters, from up to six pages |
+| Your saved memories, the matching ones first | About 12,000 characters |
+| Skills that match your request | Three |
+
+**Web addresses** go along with everything after ? and #, up to 300 characters. That can hold search words or a private link.
+
+**Hidden:** password fields. In text from your screen, card-like numbers, common key formats and mixed strings of 32 or more letters and numbers become [hidden]. **Other private text on the screen can go along:** names, addresses, messages, balances, shorter codes and passwords in plain view.
+
+**Which apps.** Before the first task in your apps, riftdrive asks whether the AI model may read any app or whether to ask for each one. **A yes counts for every model you connect, also for an API key you add later.** To take it back, turn off *Read Any App During Tasks* under *Use This Mac*. riftdrive does not work in System Settings, Keychain Access, Apple Passwords, 1Password, Bitwarden, Dashlane or LastPass. Other password apps are not on the list.
+
+**Not sent:** sound and pictures. macOS turns both into text on your Mac.
+
+What the AI company does with the text, and how long it keeps it, is up to its own terms and your settings there.
+
+## Memories and learning
+Saved memories and matching skills go to the AI company **from the start, without a question**. To keep them on your Mac, turn off *Send Along With Requests* under *Memory*. Each AI model has its own switch. It does not take back what was already sent.
+
+After some tasks riftdrive sends the same AI model one more request, to find preferences worth keeping. It holds up to 24 recent requests, up to 40 menus, keys and apps it used and, unless sharing is off, up to 40 memories and 8 skills. **With an API key you pay for it too.** Turn it off with *Learn by Itself* under *Memory*.
+
+## Your API key
+It is saved encrypted on your Mac, with the encryption key in your login Keychain, and sent only to the company it belongs to. *Check* sends the key and none of your words. If you remove the key you are using, riftdrive goes back to Claude without saying so.
+
+## What stays on your Mac
+Memories, skills, conversations, sign-ins and keys are saved encrypted in `~/Library/Application Support/com.riftdrive.app`. There is no private mode, so do not tell it secrets. The diagnostics log has times, app names and numbers, not what you said.
+
+## Other contacts
+- **Check for Updates**, only when you choose it, asks GitHub for the list of versions. It sends nothing about you or your version, but GitHub sees your IP address. The download page then opens in your browser.
+- **GitHub** sees your IP address and account when you use these pages, under its own terms.

@@ -1,0 +1,8 @@
+build/
+tests/.build/
+.DS_Store
+*.dmg
+*.p8
+*.p12
+*.pem
+.env*
