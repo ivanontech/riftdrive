@@ -2,6 +2,8 @@
 
 A voice-first assistant for the Mac. Press Talk, say what you want, and it works in your apps with the AI model you choose. It costs nothing and needs no riftdrive key. **You bring your own AI account.**
 
+**Website:** [www.riftdrive.com](https://www.riftdrive.com)
+
 > [!WARNING]
 > **Preview. Use at your own risk.** riftdrive clicks and types on your Mac for you. It makes mistakes, and it can take a risky step without asking. **We are not responsible for mistakes it makes**, as far as the law allows. Read [Use at your own risk](#use-at-your-own-risk) first.
 >
