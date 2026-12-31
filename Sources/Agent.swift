@@ -84,6 +84,9 @@ enum Sharing {
     var notForMe: ((String) -> Void)?
     private var token: StopToken?
     private var session: Set<String> = [], allowed: [Int: Set<String>] = [:], redo: [Step]?, unsent: First?, request = "", corrected = false, reading = false
+    /// riftdrive's own menu as a list, and one line of it being used. The second gives back what happened.
+    var ownMenu: (() -> [Item])?, useOwn: ((Item) -> Did)?
+    private var barOn = false, opened: pid_t?   // the menu bar is listed in this task; the app whose icon was clicked last
     private var frontSince = 0.0, last: NSRunningApplication?, baseline: UInt32 = 0
     private let me = ProcessInfo.processInfo.processIdentifier, own = Bundle.main.bundleIdentifier ?? ""
     private var now: Double { ProcessInfo.processInfo.systemUptime }
@@ -120,7 +123,7 @@ enum Sharing {
         guard token == nil else { return first(.notSent, "Already working") }
         guard licensed() else { return first(.notSent, "No license") }
         if book.current != readFor { readings.clear(); readFor = book.current }
-        progress = Progress(); dead = ("", "", 0); newLines = 0; self.doubt = doubt; request = text; redo = nil; acted = 0; pushes = 0; listed = false; proved = false; reasked = false; swept = false; refusals = [:]; lapsed = [:]; detour = nil; book.task(text)
+        progress = Progress(); dead = ("", "", 0); newLines = 0; self.doubt = doubt; request = text; redo = nil; acted = 0; pushes = 0; listed = false; proved = false; reasked = false; swept = false; refusals = [:]; lapsed = [:]; detour = nil; barOn = Outside.asksBar(text); opened = nil; book.task(text)
         // The Continue in the task list names the task, so no guess is needed.
         if let r = text.range(of: #"^Continue task \d+"#, options: .regularExpression), let n = Int(text[r].split(separator: " ").last ?? ""), book.takeUp(n, with: "") != nil { request = (book.errand?.whole ?? "") + "\n" + text }
         book.add(.you, .said, text); go(first); book.flush()   // on disk before anything happens
@@ -233,8 +236,8 @@ enum Sharing {
         if mode != .chat, let name = Reply.lead(request, installed: { Self.app($0) != nil }), target?.localizedName?.lowercased() != name.lowercased() {
             guard await perform(.openApp(name), nil, t, commanded: false) != .over else { return }
         }
-        var talking = mode != .chat && Reply.talk(request) && !book.midway(request)
-        var first: First? = report, nagged = false, tries = 0, same = 0, print = "", before: String?
+        var talking = mode != .chat && Reply.talk(request) && !book.midway(request) && !Outside.asksMine(request) && !barOn
+        var first: First? = report, nagged = false, tries = 0, same = 0, print = "", before: String?, expect: String?
         while t.live {
             if let d = detour { detour = nil; guard await perform(d, nil, t, commanded: false) != .over else { return } }
             var look: Look?; let from = now
@@ -255,13 +258,22 @@ enum Sharing {
                 }
                 if let l = look, let b = before { book.add(.action, .checked, b == l.sight.digest ? "After that, nothing visible changed." : "After that, the screen changed."); before = nil }
             }
+            // The assistant said beforehand which words the finished work would show. They were not there, now they are: that needs no second question.
+            if let w = expect { expect = nil
+                if !corrected, let s = look?.sight, Ask.shows(w, s), Ask.left(request, s).isEmpty {
+                    Diary.note("verify", "the expected words are there; finished without another question")
+                    let line = "Done. The screen now shows “\(Sight.line(w, 160))”."; book.add(.app, .checked, line); say?(line)
+                    if over(t, .done, .done, proof: w) { nagged = false; same = 0; print = ""; continue }
+                    return
+                }
+            }
             corrected = false
             if let s = look?.sight { let n = readings.see(s); newLines += n; newest = s
                 // Compared by the words read, because a clock or a blinking cursor also changes the screen.
                 if !dead.step.isEmpty { if n == 0, dead.place == Readings.place(s) { dead.n += 1; book.add(.app, .checked, "“\(dead.step)” brought no new text into view.\(s.partial ? " Not everything on this screen could be read." : "")") } else { dead = ("", "", 0) } }
             }
             let fence = "=====" + UUID().uuidString.prefix(12) + "====="
-            let text = Ask.prompt(task: request, notes: book.context(for: request), memories: shareMemories ? memories?(request) ?? "" : "", steps: chat ? nil : acted, board: book.board(), earlier: look.map { readings.text(now: $0.sight) } ?? "", todo: book.job?.todo ?? [], doubt: doubt, sight: look?.sight, apps: chat ? [] : Self.openApps(), fence: fence)
+            let text = Ask.prompt(task: request, notes: (shareMemories ? book.past(for: request) : "") + book.context(for: request), memories: shareMemories ? memories?(request) ?? "" : "", steps: chat ? nil : acted, board: book.board(), earlier: look.map { readings.text(now: $0.sight) } ?? "", todo: book.job?.todo ?? [], doubt: doubt, sight: look?.sight, apps: chat ? [] : Self.openApps(), fence: fence)
             Diary.note("task", String(format: "round \(requests + 1): looked for %.1f s, sends \(text.count) letters", now - from))   // numbers only, to find out where slow rounds lose their time
             set(.thinking, ""); requests += 1; unsent = nil
             let began = now
@@ -392,6 +404,7 @@ enum Sharing {
             guard t.live else { return }
             // The reply was written before its steps ran. Only steps that were checked by themselves may end the task here.
             if plan.done && whole && !corrected && sure { if over(t, .done, .done, proof: book.errand?.last ?? "") { nagged = false; same = 0; print = ""; continue }; return }
+            if plan.done, whole, !corrected, (book.job?.todo ?? []).allSatisfy(\.done), Ask.foretold(plan, look.sight, request) { expect = plan.proof }
             if plan.done && whole && !corrected { book.add(.app, .checked, "Those steps ran. Check the newest SCREEN now and give the final answer from what it shows.") }
             try? await Task.sleep(nanoseconds: 350_000_000)
         }
@@ -412,7 +425,7 @@ enum Sharing {
         }
     }
     private static func spot(_ s: Step) -> String? { switch s { case .click(let r, _, _, _), .move(let r), .drag(let r, _, _): return r; case .type(_, let r): return r; default: return nil } }
-    static func needsApp(_ s: Step) -> Bool { switch s { case .openApp, .openURL, .quitApp, .wait, .nudge: return false; default: return true } }
+    static func needsApp(_ s: Step) -> Bool { switch s { case .openApp, .openURL, .quitApp, .wait, .nudge, .menuBar: return false; default: return true } }
 
     /// Reads the app in front. Its text goes to Claude only after the owner allows that app for this task.
     /// `pictures`: false leaves out the slow reading of text from a watched picture.
@@ -447,8 +460,16 @@ enum Sharing {
         set(.looking, name); movedAt = hand.moves()   // a movement from here on is one this look may not show
         let pid = app.processIdentifier, words = pictures ? await pictureText(pid, t) : []
         guard t.live else { return nil }
-        let look = await onLane { Eyes.look(pid: pid, app: name, bundle: bundle, words: words, token: t) }
+        var look = await onLane { Eyes.look(pid: pid, app: name, bundle: bundle, words: words, token: t) }
         guard t.live else { return nil }
+        // Its own menu only when the owner asks about it, the menu bar only with the owner's standing yes to reading apps.
+        let mine = Outside.asksMine(request) ? ownMenu?() ?? [] : [], open = opened
+        if !mine.isEmpty || barOn && readAny == true {
+            let bar = barOn && readAny == true ? await onLane { Outside.look(opened: open, front: pid, t) } : ([], [:], false)
+            guard t.live else { return nil }
+            var s = look.sight; Outside.join(mine, bar.0, partial: bar.2, into: &s)
+            look = Look(pid: look.pid, sight: s, parts: look.parts.merging(bar.1) { a, _ in a }, windowFrame: look.windowFrame, windowPart: look.windowPart, sheet: look.sheet)
+        }
         baseline = Hands.presses() &- ownPresses; into = nil; typed = false; if forClaude { actedAtLook = acted }
         return look
     }
@@ -476,6 +497,10 @@ enum Sharing {
     private enum Next { case ok, replan, over }
     private func perform(_ step: Step, _ planned: Look?, _ t: StopToken, commanded: Bool) async -> Next {
         guard t.live else { return .over }
+        if case .menuBar = step {
+            guard readAny == true else { book.add(.app, .checked, "Not done: read the menu bar. The owner has to turn on “Read Any App During Tasks” first, in riftdrive's menu under Use This Mac."); return .replan }
+            barOn = true; book.add(.app, .checked, "The menu bar is listed in the newest SCREEN from now on."); return .ok
+        }
         if Self.needsApp(step) { await settled(t); guard t.live else { return .over } }
         var look = planned
         // A key goes to whatever has the caret now. After another step of the same plan the screen of the plan is out of date: ⌘F may have opened
@@ -510,7 +535,8 @@ enum Sharing {
             return .replan
         }
         let words = Rules.describe(step, item: item, to: other, app: app), risk = Rules.risk(step, item: item, to: other, sight: sight, request: request, commanded: commanded, focus: into, typed: typed, drafted: wrote.contains(sight.bundle))
-        let spot: CGPoint? = { switch step { case .click, .move, .drag: return item.map { CGPoint(x: $0.frame.midX, y: $0.frame.midY) }; default: return nil } }()
+        let own = [item, other].contains { $0?.from == Outside.mine }   // no place on the screen: nothing is pointed at
+        let spot: CGPoint? = own ? nil : { switch step { case .click, .move, .drag: return item.map { CGPoint(x: $0.frame.midX, y: $0.frame.midY) }; default: return nil } }()
         var moving = false; if case .move = step { moving = true }
         // Go: the owner's request is enough. No rule puts up a question before a step, whatever the step is. Ask Before Each Step is for those who want one.
         if mode == .ask, risk != nil || !Self.harmless(step) {
@@ -578,10 +604,12 @@ enum Sharing {
         }
         set(.acting, words)
         // With whole-Mac access the pointer really travels, so the black dart goes with it. Otherwise it marks the control.
-        let travels: Bool = { switch step { case .click, .move, .drag, .nudge: return Hands.whole; default: return false } }()
+        let travels: Bool = own ? false : { switch step { case .click, .move, .drag, .nudge: return Hands.whole; default: return false } }()
         if travels { marker.follow("riftdrive") } else if let spot { marker.show(at: spot, acting: true, tag: "riftdrive") }
         releaseKeyboard?()
-        let began = now, did = await act(step, item, other, look, t)
+        let began = now, did: Did
+        if own { did = mine(step, item) } else { did = await act(step, item, other, look, t) }
+        if let i = item, i.from.hasPrefix(Outside.bar), let e = look?.parts[i.ref] { opened = AX.pid(e) }
         if travels && token === t { marker.linger() } else if token === t || token == nil { marker.hide() }
         guard token === t else { return .over }
         // If macOS counts riftdrive's own presses, they may arrive a moment late. They must not be taken for a person's.
@@ -627,6 +655,13 @@ enum Sharing {
         case .stopped: return .over
         }
     }
+    /// A line of riftdrive's own menu. The owner's request has to be about that menu, and a plain click is all there is.
+    private func mine(_ s: Step, _ i: Item?) -> Did {
+        guard case .click(_, false, 1, let held) = s, held.isEmpty, let i else { return .refused("In riftdrive's own menu only a plain click works.") }
+        guard Outside.asksMine(request) else { return .refused("The owner did not ask for a change in riftdrive's menu.") }
+        guard i.enabled else { return .refused("That line is gray now. " + i.value) }
+        return useOwn?(i) ?? .refused("That line is not there any more.")
+    }
     private static func points(_ s: Step) -> Bool { switch s { case .click, .move, .drag, .scroll: return true; default: return false } }
     /// Stands back until the owner's hand has rested for `rest` seconds. False when it paused instead: something was clicked or typed, or the mouse stayed in use.
     private func yield(_ rest: Double, _ t: StopToken) async -> Bool {
@@ -663,12 +698,12 @@ enum Sharing {
         if let who = intruder?() { return "\(who) used the mouse or keyboard, so riftdrive stepped back. Let only one of them control the Mac at a time." }
         return "The mouse or keyboard was used, so riftdrive stepped back."
     }
-    private static func harmless(_ s: Step) -> Bool { switch s { case .wait, .scroll, .nudge: return true; default: return false } }
+    private static func harmless(_ s: Step) -> Bool { switch s { case .wait, .scroll, .nudge, .menuBar: return true; default: return false } }
     private static func kind(_ s: Step) -> (HistoryKind, String) {
         switch s {
         case .click: return (.pointer, "Click"); case .move: return (.pointer, "Move"); case .drag: return (.pointer, "Drag"); case .scroll: return (.pointer, "Scroll")
         case .type: return (.keyboard, "Typing"); case .key: return (.keyboard, "Key press"); case .menu: return (.shortcut, "Menu command")
-        case .openApp: return (.shortcut, "Open app"); case .openURL: return (.shortcut, "Open web address"); case .quitApp: return (.shortcut, "Quit app"); case .wait: return (.shortcut, "Wait"); case .nudge: return (.pointer, "Move")
+        case .openApp: return (.shortcut, "Open app"); case .openURL: return (.shortcut, "Open web address"); case .quitApp: return (.shortcut, "Quit app"); case .wait: return (.shortcut, "Wait"); case .nudge: return (.pointer, "Move"); case .menuBar: return (.shortcut, "Read menu bar")
         }
     }
     private func act(_ s: Step, _ a: Item?, _ b: Item?, _ look: Look?, _ t: StopToken) async -> Did {

@@ -280,6 +280,13 @@ struct Job: Codable, Equatable {
         }
         return "[\(clock.string(from: n.at)) · \(who)\(age > oldAfter ? " · older, may be out of date" : "")]"
     }
+    /// Older conversations with the same service, except the one that goes along anyway. See Past.
+    func past(for request: String, now: Date = Date()) -> String {
+        // No conversation before this one: it was started with New Task, or with another AI model.
+        if job?.after == nil, !Past.asksBack(request) { return "" }
+        guard let by = asker?() else { return "" }; let near = job.flatMap { before($0)?.id }
+        return Past.text(jobs.filter { $0.id != current && $0.id != near && !($0.spend ?? []).isEmpty && ($0.spend ?? []).allSatisfy { $0.by == by } }, request: request) { Self.label($0, now: now) }
+    }
     /// What goes along with a request. See Compact.
     func context(for request: String = "", now: Date = Date()) -> String {
         guard let job else { return "" }

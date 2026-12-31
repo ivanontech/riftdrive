@@ -88,14 +88,49 @@ struct Turns {
     /// `loud` is dB relative to the owner's usual level, nil until that is known. `card` is true while a question waits on screen.
     /// `crowded`: somebody else keeps talking, see Crowd. `around`: others are heard. Left out, the room counts as quiet, which is the harder case.
     /// `alone`: nobody else as loud has said anything lately, see OwnLevel. It matters only while `loud` is nil, when the owner's level is not known.
-    mutating func sort(_ text:String, began:Double, at time:Double, loud:Double?, busy:Bool, card:Bool,crowded:Bool = false,about:About? = nil,since:Double? = nil,around:Bool = false,alone:Bool = true) -> Decision {
-        why=""
+    /// `other`: another assistant is the app in front, see `rival`.
+    mutating func sort(_ text:String, began:Double, at time:Double, loud:Double?, busy:Bool, card:Bool,crowded:Bool = false,about:About? = nil,since:Double? = nil,around:Bool = false,alone:Bool = true,other:Bool = false) -> Decision {
+        let d=judge(text,began:began,at:time,loud:loud,busy:busy,card:card,crowded:crowded,about:about,since:since,around:around,alone:alone,other:other); prompts=false
+        if case .ask=d { askedText="" }
+        guard case .unsure=d, !checks else { return d }
+        // Asking "was that for me?" after every sentence somebody says is noise. A request or an answer always gets the question. A plain sentence
+        // gets it once a minute, so the owner is not left without a sign, and never while they talk to another assistant.
+        let w=Turns.words(text), plain=Turns.shape(w,busy:busy)==0 && !(card && Turns.answer(w) != nil)
+        prompts = !plain || (!card && !other && time-plainAt>=Turns.plainEvery)
+        if prompts { askedText=unsureText; askedAt=time; if plain { plainAt=time } }
+        return d
+    }
+    /// True when the phrase just held back is worth the question on screen. Only then does a "yes" take it, and it takes that phrase, not a later one.
+    private(set) var prompts=false
+    private var askedText="", askedAt = -100.0, plainAt = -1000.0
+    static let plainEvery = 60.0
+    /// Another assistant the owner may be speaking to.
+    static func rival(_ bundle:String) -> Bool { ["com.openai.","com.anthropic."].contains { bundle.lowercased().hasPrefix($0) } }
+    /// The last phrase only asked whether it is heard. riftdrive answers that itself on the bar.
+    private(set) var checks=false
+    /// "Testing the mic here, can you hear me?" Held back before as something said to a person, so riftdrive kept silent when asked whether it hears.
+    /// The whole phrase must be about that: "yeah I'm still here, can you hear me now" is somebody on the phone.
+    static func micCheck(_ said:[String]) -> Bool { said.count<=14 && said.joined(separator:" ").range(of:micWords,options:.regularExpression) != nil }
+    private static let micWords:String = {
+        let name="(rift ?drive|riff ?drive|rift ?dive|open ?dive)", count="( (testing|one|two|three|1|2|3|123))*"
+        let part="(testing\(count)( (the |my |your |this )?(\(name) )?(mic|mike|microphone)| \(name))?( here| again)?|mic (check|test)\(count)|(can|could|do|did) you (still )?hear me( now| okay| at all)?|why (can|could|do|don|won) (t )?you (not )?(still )?hear me( now| at all)?|are you (there|listening|hearing me))"
+        return "^((hey|hi|hello|ok|okay|so|um|uh|well|yo|dude|bro|man|\(name)) )*\(part)( (and )?\(part))*( (please|dude|bro|man|\(name)))*$"
+    }()
+    /// What the bar says to that. While the owner's level is not known, the name is what always works, and it teaches the level.
+    static func heardYou(known:Bool) -> String { known ? "yes, I can hear you. Go ahead" : "yes, I can hear you. Start with “riftdrive”" }
+    /// What the bar says while it listens. "Just talk" was wrong once the time after Talk had passed and the owner's level was still not known.
+    static func idleHint(known:Bool,open:Bool) -> String { known || open ? "just talk" : "start with “riftdrive”" }
+    private mutating func judge(_ text:String, began:Double, at time:Double, loud:Double?, busy:Bool, card:Bool,crowded:Bool,about:About?,since:Double?,around:Bool,alone:Bool,other:Bool) -> Decision {
+        why=""; checks=false
         var raw=text.trimmingCharacters(in:.whitespacesAndNewlines), said=Turns.words(raw)
         if said.isEmpty || Turns.forOther(raw) { return .ignore }
         if let rest=called(raw,busy:busy) { unsureText=""; nextUntil = -1; return .ask(rest) }
         if Turns.isStop(raw) { return .stop }     // from anyone: stopping is always safe
         if raw.range(of:Turns.name,options:.regularExpression) != nil { return hear(raw,began:began,at:time) }   // the name still works
         let far = loud.map { $0 < Turns.quieter } ?? false
+        // Answered on the bar and nothing else: not sent, not kept for a "yes" or a repeat, no level learned, no time without the name opened.
+        // So it does no harm when a television or somebody on the phone says it.
+        if !far, Turns.micCheck(said) { checks=true; why="microphone check"; return .unsure(raw) }
         if card, let yes=Turns.answer(said) {
             // A question is on screen, so a plain answer counts even before the owner's level is known. A quiet one counts when repeated.
             if !far || offered(at:time).flatMap({ Turns.answer(Turns.words($0)) }) == yes { unsureText=""; return .ask(raw) }
@@ -121,7 +156,12 @@ struct Turns {
         // Said twice on purpose.
         if again { return take() }
         // "Yes, that was for you" after "not sure that was for me".
-        if !card, let held=offered(at:time), time-unsureAt <= Turns.confirmLife, Turns.confirms(said) { raw=held; return take() }
+        if !card, !askedText.isEmpty, time-askedAt <= Turns.confirmLife, Turns.confirms(said) { raw=askedText; return take() }
+        // Another assistant is in front: a plain sentence is for that one, also in a warm conversation. Taken, it sent that window's text along.
+        // Requests, the name, a repeated sentence and a short answer to riftdrive's own question still count.
+        if other, !joined, shape==0, !Turns.leadOnly(said), !(open && near && about?.asked == true && said.count<=7) {
+            why="another assistant is in front"; unsureText=raw; unsureAt=time; return Turns.broadcast(said) ? .ignore : .unsure(raw)
+        }
         // Doors, tools, bags and bodies are for people in the room, however close the voice is. Said twice, or with the name, it still counts.
         if Turns.room(said), about?.shares(said) != true { why="about things in the room"; unsureText=raw; unsureAt=time; return .unsure(raw) }
         // What was just talked about, and signs that a person is meant. Only a cue: it holds words back, it never makes a quiet voice count.
@@ -173,7 +213,7 @@ struct Turns {
         // Sharing a word with the conversation counts; merely being short after a question does not, because a video is often short too.
         return about?.verdict(w,shape:Turns.shape(w,busy:busy)) != .elsewhere && (Turns.shape(w,busy:busy)>=2 || about?.shares(w) == true)
     }
-    mutating func doubt(_ text:String,at time:Double) { unsureText=text; unsureAt=time }   // so saying it again is recognised
+    mutating func doubt(_ text:String,at time:Double) { unsureText=text; unsureAt=time; askedText=text; askedAt=time }   // so saying it again is recognised
     func repeats(_ text:String,at time:Double) -> Bool { same(Turns.words(text),at:time) }
     static let close = -5.0, closest = -3.0, back = -11.0, stubLife = 8.0
     private var stub = "", stubAt = -1.0
@@ -313,7 +353,28 @@ struct Turns {
 
     /// Whole phrase only. Checked before every other rule, with or without the name.
     static func isStop(_ text:String) -> Bool {
-        var said = words(text).joined(separator:" ")
+        let w=words(text); return exactStop(w) || exactStop(bare(w))
+    }
+    /// "Okay, stop the task", "no no, please stop the task now", "can you stop the task": the words around it do not change what is meant.
+    /// Whole phrases still, and short ones: "don't stop", "stop the timer" and a sentence with "stop" in it are left alone.
+    private static func bare(_ said:[String]) -> [String] {
+        guard said.count<=10 else { return said }; var w=said[...]
+        let front:Set<String>=["ok","okay","no","wait","hey","hold","on","oh","um","uh","so","and","now","just","please","alright","bro","dude","man"], back:Set<String>=["please","now","bro","dude","man","okay","ok","immediately","already","thanks"]
+        while w.count>1, let f=w.first, front.contains(f) { w=w.dropFirst() }
+        for c in Turns.called.map(words) where w.count>c.count && w.starts(with:c) { w=w.dropFirst(c.count); break }
+        for lead in [["can","you"],["could","you"],["will","you"],["would","you"],["i","want","you","to"]] where w.count>lead.count && w.starts(with:lead) { w=w.dropFirst(lead.count); break }
+        while w.count>1, let f=w.first, ["please","just"].contains(f) { w=w.dropFirst() }
+        while w.count>1, let l=w.last, back.contains(l) { w=w.dropLast() }
+        while w.count>1, w.last=="stop", w.first=="stop" { w=w.dropLast() }     // "stop the task, stop"
+        return Array(w)
+    }
+    /// Not one of the phrases that stop, but close. Counts as a stop only while riftdrive waits for a yes: holding a step back is always safe.
+    static func nearStop(_ text:String) -> Bool {
+        let w=words(text), s=w.joined(separator:" "); guard w.count<=12, answer(w)==nil, !s.contains("don t stop"), !s.contains("do not stop"), !s.contains("never stop") else { return false }
+        return s.range(of:#"\b(stop|cancel|end|quit|abort)( \w+)? (task|it|that|this|doing|working)\b|^(\w+ )?stop( \w+)?$|\b(please|just|no) stop$"#,options:.regularExpression) != nil
+    }
+    private static func exactStop(_ w:[String]) -> Bool {
+        var said = w.joined(separator:" ")
         for lead in ["hey ","ok ","okay "] {
             if Turns.called.contains(where: { said.hasPrefix(lead+$0+" ") }) {
                 said = String(said.dropFirst(lead.count)); break
@@ -321,6 +382,9 @@ struct Turns {
         }
         for lead in ["opus ","claude ","please "] where said.hasPrefix(lead) { said = String(said.dropFirst(lead.count)); break }
         if said.range(of:#"^(stop|quit) (moving|controlling|using|touching|taking over) (the|my) (mouse|pointer|cursor|keyboard|screen|mac|computer)( please| now)?$|^let go of (the|my) (mouse|keyboard)$|^(stop it|stop that|stop now|stop please|stop stop)$"#,options:.regularExpression) != nil { return true }
+        // "Stop the task" went to the assistant as a correction instead of stopping.
+        for c in Turns.called where said.hasPrefix(c+" ") { said = String(said.dropFirst(c.count+1)); break }
+        if said.range(of:#"^((stop|cancel|end|quit|abort) (the|this|that|my|your|the current|this current) task|stop (working|doing (that|this)|what you (are|re) doing))( please| now)?$"#,options:.regularExpression) != nil { return true }
         for word in ["stop","stop listening","mute"] {
             if said == word { return true }
             for called in Turns.called {
@@ -329,6 +393,8 @@ struct Turns {
         }
         return false
     }
+    /// Of the spoken stops, the ones about the microphone. All others end the work and leave it on.
+    static func mutes(_ text:String) -> Bool { let s=" "+words(text).joined(separator:" ")+" "; return isStop(text) && (s.contains(" listening ") || s.contains(" mute ")) }
     // Acknowledgments match the whole phrase; pet talk matches its beginning. Add the cat's name here.
     static func isAside(_ said:[String]) -> Bool {
         let phrase = said.joined(separator:" ")
@@ -353,7 +419,7 @@ struct Turns {
         waiting=false; pending=""; return true
     }
     /// STOP or a failed request: late answers are dropped. Drafts and Recall stay.
-    mutating func interrupt() { ticket += 1; waiting=false; pending=""; nextUntil = -1 }
+    mutating func interrupt() { ticket += 1; waiting=false; pending=""; nextUntil = -1; askedText="" }
     /// Erase: everything goes.
     mutating func stop() { let next=ticket+1; self=Turns(); ticket=next }
 }
@@ -372,6 +438,17 @@ enum Pace {
     }
     /// The owner's usual loudness. One loud sentence must not turn their normal voice into background.
     static func level(_ old:Double?, _ new:Double) -> Double { old.map { $0 + (new - $0) * (new > $0 ? 0.15 : 0.4) } ?? new }
+}
+
+/// The words of the phrase being said, before the quieter ones are taken out. A quiet "stop the task" next to a louder video used to wait until
+/// speech recognition ended the phrase by itself, which can take seconds.
+struct StopEar {
+    static let steady = 0.4      // s without a change, so "stop the timer" can finish
+    private var said = "", since = 0.0
+    mutating func heard(_ text:String,at t:Double) { if text != said { said=text; since=t } }
+    mutating func clear() { said=""; since=0 }
+    /// The phrase, once it is steady and a stop. Given once.
+    mutating func due(at t:Double) -> String? { guard !said.isEmpty, t-since > Self.steady, Turns.isStop(said) else { return nil }; defer { clear() }; return said }
 }
 
 /// Tells the owner from quieter speech, such as a video, by how loud each word was. Loudness only: it does not know who speaks.

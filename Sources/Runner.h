@@ -94,6 +94,25 @@ static NSArray *arguments(bool check,NSString *system=@"",NSString *model=nil){
     NSArray *extra=model.length?@[@"--model",model]:@[];
     return [extra arrayByAddingObjectsFromArray:@[@"--system-prompt",system.length?system:@"Answer briefly in plain text.",@"-p",@"--setting-sources",@"project",@"--output-format",@"json",@"--tools",@"",@"--disallowedTools",@"*",@"--strict-mcp-config",@"--disable-slash-commands",@"--no-chrome",@"--permission-mode",@"dontAsk",@"--no-session-persistence",@"--max-turns",@"1"]];
 }
+/// The same client and limits, but it waits for one message instead of getting it at the start. It answers that one and ends.
+[[maybe_unused]] static NSArray *waitingArguments(NSString *system,NSString *model){
+    NSMutableArray *a=[arguments(false,system,model) mutableCopy];NSUInteger i=[a indexOfObject:@"--output-format"];
+    a[i+1]=@"stream-json";[a addObjectsFromArray:@[@"--input-format",@"stream-json",@"--verbose"]];return a;
+}
+[[maybe_unused]] static NSData *message(NSData *prompt){
+    NSString *s=[[NSString alloc] initWithData:prompt encoding:NSUTF8StringEncoding];if(!s)return nil;
+    NSMutableData *d=[[NSJSONSerialization dataWithJSONObject:@{@"type":@"user",@"message":@{@"role":@"user",@"content":@[@{@"type":@"text",@"text":s}]}} options:0 error:nil] mutableCopy];
+    [d appendBytes:"\n" length:1];return d;
+}
+/// The one result line among the others. Two of them would be a protocol nobody checked, so that is no answer.
+[[maybe_unused]] static NSData *resultLine(NSData *out){
+    NSData *hit=nil;const char *b=(const char *)out.bytes;NSUInteger from=0;
+    for(NSUInteger i=0;i<=out.length;i++)if(i==out.length || b[i]=='\n'){
+        NSData *l=[out subdataWithRange:NSMakeRange(from,i-from)];from=i+1;
+        if([object(l)[@"type"] isEqual:@"result"]){if(hit)return nil;hit=l;}
+    }
+    return hit;
+}
 static NSArray *environment(){
 #ifdef FIXTURE_ONLY
     return @[@"HOME=/var/empty",@"PATH=/usr/bin:/bin"];
@@ -135,22 +154,54 @@ struct Child {
     std::mutex lock;pid_t pid=0;std::atomic<bool> stopped{false};
     void stop(){stopped=true;std::lock_guard<std::mutex> guard(lock);if(pid>0){kill(-pid,SIGKILL);kill(pid,SIGKILL);}}
     bool current(NSUInteger generation,NSUInteger expected){return !stopped && generation==expected;}
+    int idleIn=-1,idleOut=-1;   // a child started ahead of time: its two pipes
+    ~Child(){drop();}
+    /// Ends a waiting child and collects it.
+    void drop(){
+        stopped=true;std::lock_guard<std::mutex> guard(lock);if(idleIn<0 && idleOut<0)return;
+        if(pid>0){kill(-pid,SIGKILL);kill(pid,SIGKILL);int s;pid_t x;do{x=waitpid(pid,&s,0);}while(x<0 && errno==EINTR);pid=0;}
+        if(idleIn>=0)close(idleIn);if(idleOut>=0)close(idleOut);idleIn=idleOut=-1;
+    }
+    /// Starts and checks the client, and leaves it waiting. Nothing is given to it.
+    bool prepare(NSString *path,NSArray *args){
+        NSString *why=nil;int in=-1,out=-1;pid_t p=0;if(!begin(path,args,&why,in,out,p))return false;
+        {std::lock_guard<std::mutex> guard(lock);idleIn=in;idleOut=out;}
+        if(stopped){drop();return false;}
+        return true;
+    }
+    bool waiting(){
+        std::lock_guard<std::mutex> guard(lock);siginfo_t i={};
+        return !stopped && idleIn>=0 && pid>0 && waitid(P_PID,pid,&i,WEXITED|WNOHANG|WNOWAIT)==0 && i.si_pid==0;
+    }
+    /// Gives the waiting child its one message.
+    NSData *use(NSData *input,double seconds,NSString **why,bool *launched,int *code){
+        int in,out;pid_t p;{std::lock_guard<std::mutex> guard(lock);in=idleIn;out=idleOut;p=pid;idleIn=idleOut=-1;}
+        *why=@"Claude Code could not be started.";if(in<0 || p<=0)return nil;
+        if(!stopped && launched)*launched=true;
+        return talk(in,out,p,input,seconds,why,code,false);
+    }
     // launched: set once the child is allowed to run, so a prompt may have left this Mac.
     // code: when given, a nonzero exit still returns the output. hold: keep stdin open (sign-in).
     NSData *run(NSString *path,NSArray *args,NSData *input,double seconds,NSString **why,bool *launched=nullptr,int *code=nullptr,bool hold=false){
         *why=@"Claude Code could not be started.";
         if(stopped || input.length>maxPrompt)return nil;
+        int in=-1,out=-1;pid_t p=0;if(!begin(path,args,why,in,out,p))return nil;
+        if(!stopped && launched)*launched=true;
+        return talk(in,out,p,input,seconds,why,code,hold);
+    }
+    // Starts the client, stopped at first, checks its signature and lets it run. true: there is a child to collect, also when it was refused.
+    bool begin(NSString *path,NSArray *args,NSString **why,int &feed,int &answer,pid_t &child){
 #ifndef FIXTURE_ONLY
-        if(!fileVerified(path)){*why=@"Claude Code changed; press Connect again";return nil;}
+        if(!fileVerified(path)){*why=@"Claude Code changed; press Connect again";return false;}
 #endif
-        int in[2],out[2];if(pipe(in))return nil;if(pipe(out)){close(in[0]);close(in[1]);return nil;}
+        int in[2],out[2];if(pipe(in))return false;if(pipe(out)){close(in[0]);close(in[1]);return false;}
         for(int d:{in[0],in[1],out[0],out[1]})fcntl(d,F_SETFD,FD_CLOEXEC);
         // The prompt goes through this pipe only; no shell, argument or file. It is fed below as the client reads.
-        bool ready=fcntl(in[1],F_SETNOSIGPIPE,1)==0 && fcntl(in[1],F_SETFL,O_NONBLOCK)==0;NSUInteger fed=0;
+        bool ready=fcntl(in[1],F_SETNOSIGPIPE,1)==0 && fcntl(in[1],F_SETFL,O_NONBLOCK)==0;
         auto release=[&]{if(in[1]>=0)close(in[1]);in[1]=-1;};
         posix_spawn_file_actions_t f;posix_spawnattr_t a;
-        if(posix_spawn_file_actions_init(&f)){release();close(in[0]);close(out[0]);close(out[1]);return nil;}
-        if(posix_spawnattr_init(&a)){release();posix_spawn_file_actions_destroy(&f);close(in[0]);close(out[0]);close(out[1]);return nil;}
+        if(posix_spawn_file_actions_init(&f)){release();close(in[0]);close(out[0]);close(out[1]);return false;}
+        if(posix_spawnattr_init(&a)){release();posix_spawn_file_actions_destroy(&f);close(in[0]);close(out[0]);close(out[1]);return false;}
         ready=ready && !posix_spawn_file_actions_addchdir(&f,"/var/empty") && !posix_spawn_file_actions_adddup2(&f,in[0],0) && !posix_spawn_file_actions_adddup2(&f,out[1],1) && !posix_spawn_file_actions_addopen(&f,2,"/dev/null",O_WRONLY,0) && !posix_spawnattr_setflags(&a,POSIX_SPAWN_CLOEXEC_DEFAULT|POSIX_SPAWN_SETPGROUP|POSIX_SPAWN_START_SUSPENDED) && !posix_spawnattr_setpgroup(&a,0) && fcntl(out[0],F_SETFL,O_NONBLOCK)==0;
         NSArray *env=environment(); std::vector<char*> av,ev;
         av.push_back((char *)path.fileSystemRepresentation);for(NSString *s in args)av.push_back((char *)s.UTF8String);av.push_back(nullptr);
@@ -159,14 +210,19 @@ struct Child {
             std::lock_guard<std::mutex> guard(lock);
             if(ready && !stopped && posix_spawn(&p,av[0],&f,&a,av.data(),ev.data())==0)pid=p;else p=0;
         }
-        posix_spawnattr_destroy(&a);posix_spawn_file_actions_destroy(&f);close(in[0]);close(out[1]);if(!p){release();close(out[0]);return nil;}
+        posix_spawnattr_destroy(&a);posix_spawn_file_actions_destroy(&f);close(in[0]);close(out[1]);if(!p){release();close(out[0]);return false;}
 #ifndef FIXTURE_ONLY
         bool trusted=verified(path,p);
 #else
         bool trusted=[path isEqual:NSBundle.mainBundle.executablePath];
 #endif
         if(!trusted){*why=@"Child signature not verified · refused";stop();}
-        if(!stopped){if(launched)*launched=true;kill(p,SIGCONT);}
+        if(!stopped)kill(p,SIGCONT);
+        feed=in[1];answer=out[0];child=p;return true;
+    }
+    // Feeds the prompt, reads the answer and collects the child.
+    NSData *talk(int feed,int answer,pid_t p,NSData *input,double seconds,NSString **why,int *code,bool hold){
+        int in[2]={-1,feed},out[2]={answer,-1};NSUInteger fed=0;auto release=[&]{if(in[1]>=0)close(in[1]);in[1]=-1;};
         double end=clockSeconds()+seconds;NSMutableData *buf=[NSMutableData data];int status=0;bool exited=false,done=false;
         while(!done || !exited){
             if(in[1]>=0 && !hold && !stopped){

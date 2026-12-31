@@ -6,7 +6,7 @@ enum Tone: Int { case dark, light
     var ink: NSColor { self == .dark ? NSColor(white: 1, alpha: 1) : NSColor(white: 0, alpha: 1) }
     var soft: NSColor { self == .dark ? NSColor(white: 0.90, alpha: 1) : NSColor(white: 0.12, alpha: 1) }
     var faint: NSColor { self == .dark ? NSColor(white: 0.80, alpha: 1) : NSColor(white: 0.24, alpha: 1) }
-    var link: NSColor { self == .dark ? NSColor(srgbRed: 0.66, green: 0.83, blue: 1, alpha: 1) : NSColor(srgbRed: 0.02, green: 0.32, blue: 0.84, alpha: 1) }
+    var link: NSColor { self == .dark ? NSColor(srgbRed: 0.66, green: 0.83, blue: 1, alpha: 1) : NSColor(srgbRed: 0.02, green: 0.26, blue: 0.70, alpha: 1) }
     var plate: NSColor { self == .dark ? NSColor(srgbRed: 0.07, green: 0.08, blue: 0.10, alpha: 1) : NSColor(srgbRed: 0.97, green: 0.975, blue: 0.985, alpha: 1) }
     var edge: NSColor { self == .dark ? NSColor(white: 1, alpha: 0.14) : NSColor(white: 0, alpha: 0.16) }
     static let cover: CGFloat = 0.88

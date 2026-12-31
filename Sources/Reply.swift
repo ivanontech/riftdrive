@@ -10,6 +10,10 @@ final class EdgedLayout: NSLayoutManager {
         super.drawGlyphs(forGlyphRange: r, at: p)
     }
 }
+/// How long an ordinary reply stays: time to read it at a calm pace, longer when it asks something. It is kept under Tasks > Review Conversations.
+enum Fade {
+    static func after(_ s: String) -> Double { min(60, max(8, 4 + Double(s.count) / 14 + (s.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("?") ? 8 : 0))) }
+}
 /// The reply, in its own small window so it can sit clear of the work. It never takes focus or covers Stop.
 @MainActor final class ReplyPanel {
     static let width: CGFloat = 560
@@ -26,13 +30,18 @@ final class EdgedLayout: NSLayoutManager {
     var spot: ((NSSize, NSPoint?) -> NSPoint)?
     private var placed: NSPoint?, held = false
     var shown: Bool { panel.isVisible }
+    /// The owner is on it, selected something, opened More or dragged it.
+    var inUse: Bool { noticeDrag(); return shown && (held || open || words.selectedRange().length > 0 || panel.frame.contains(NSEvent.mouseLocation)) }
     var tone = Tone.dark { didSet { if tone != oldValue { recolor() } } }
     /// 0: a panel only where the background needs it. 1: never. 2: always.
     static let backs = ["Panel Only Where Needed", "Never a Panel (Hard to Read on Busy Pages)", "Always a Panel"]
     private(set) var bare = false
     private var edged = false
     /// `edge`: a soft edge around the letters, for a background that is uneven or not known. A plain one needs none.
-    func paint(_ t: Tone, bare b: Bool, edge e: Bool = false) { if b != bare || e != edged { bare = b; edged = e; tone = t; recolor() } else { tone = t } }
+    /// Automatic: black words on solid white, whatever the page looks like. It used to guess from the page or from macOS, and a wrong guess gave dark words on a dark page.
+    func paper() { paint(.light, bare: false); plate.paper = true }
+    static func papers(tone: Int, back: Int) -> Bool { tone == 0 && back != 1 }
+    func paint(_ t: Tone, bare b: Bool, edge e: Bool = false) { plate.paper = false; if b != bare || e != edged { bare = b; edged = e; tone = t; recolor() } else { tone = t } }
     /// Which one to use. `plain`: what is behind the reply, if a picture the owner already shares shows it.
     static func choose(_ want: Int, plain: Tone?, usual: Tone, solid: Bool) -> (tone: Tone, bare: Bool) {
         if solid || want == 2 { return (usual, false) }            // macOS is set to more contrast or less transparency

@@ -17,6 +17,8 @@ typedef NS_ENUM(NSInteger, ConnectState) { ConnectMissing, ConnectSignedOut, Con
 - (void)connect:(NSString *)choice signIn:(BOOL)signIn completion:(void (^)(ConnectState, NSString *))completion;
 /// One request, one answer, no tools. The last value is YES once it may have left this Mac.
 - (void)ask:(NSString *)prompt system:(NSString *)system model:(nullable NSString *)model completion:(void (^)(NSString * _Nullable, NSString * _Nullable, BOOL))completion NS_SWIFT_NAME(ask(_:system:model:completion:));
+/// Starts Claude Code ahead of the next request with the same system text and model. Nothing is given to it, and it ends by itself after a while.
+- (void)prepare:(NSString *)system model:(nullable NSString *)model NS_SWIFT_NAME(prepare(_:model:));
 - (void)cancel;
 - (void)disconnect;
 @end

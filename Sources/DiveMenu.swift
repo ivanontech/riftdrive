@@ -35,8 +35,8 @@ struct DiveMenuFacts {
 }
 
 @MainActor final class DiveMenu: NSObject, NSMenuDelegate {
-    /// TO-FILL (donate): the page the owner chooses, https only. nil shows the item gray, so nobody can pay to a wrong place.
-    static let donate: URL? = nil
+    /// The page the owner chose. nil would show the item gray.
+    static let donate = URL(string: "https://github.com/sponsors/ivanontech")
     private let host: DiveMenuHost
     init(_ host: DiveMenuHost) { self.host = host }
 
@@ -49,8 +49,50 @@ struct DiveMenuFacts {
     }
     func menuNeedsUpdate(_ m: NSMenu) { fill(m) }
 
-    private func fill(_ m: NSMenu) {
-        let f = host.facts()
+    // MARK: The menu as text, for the assistant
+    /// Lines the assistant may use when the owner asks. Everything else is the owner's own click: what riftdrive may do or read, what it sends to whom,
+    /// watching and recording, tasks, deleting, sign-ins, and quitting. A new line belongs there until it is put here on purpose.
+    static func free(_ p: [String]) -> Bool {
+        guard let top = p.first, let last = p.last else { return false }
+        switch top {
+        case "Type…", "Hands-Free", "Stricter While Others Talk", "Background Sound", "This Task's Use", "Text Color", "Reply Background", "Reply Text Size", "History", "Setup & Permissions…", "Check for Updates…", "Donate…": return true
+        case "Memory": return ["What You Asked Me to Remember…", "Learn by Itself"].contains(last)
+        case "Diagnostics": return last == "Show Log in Finder"
+        case "Claude": return ["Claude Code Decides", "Haiku, fastest", "Sonnet", "Opus"].contains(last)
+        default: return false
+        }
+    }
+    /// The same menu with names of tasks and routines, the account and the owner's own server left out.
+    private func bland() -> NSMenu {
+        var f = host.facts(); f.tasks = []; f.routines = []; f.gptEmail = f.gptEmail.isEmpty ? "" : "Signed in"; f.voiceDetail = ""
+        if !f.ownPlace.isEmpty { f.ownPlace = "your server"; f.ownModel = "your model" }
+        let m = NSMenu(title: "Assistant"); fill(m, f); return m
+    }
+    private func lines(_ m: NSMenu, _ up: [String] = []) -> [(path: [String], item: NSMenuItem)] {
+        m.items.filter { !$0.isSeparatorItem && !$0.isSectionHeader }.flatMap { i in [(up + [i.title], i)] + (i.submenu.map { lines($0, up + [i.title]) } ?? []) }
+    }
+    static let split = " › "
+    func listed() -> [Item] {
+        lines(bland()).enumerated().map { n, l in
+            var v = l.item.state == .on ? ["ticked"] : []; if let s = l.item.subtitle, !s.isEmpty { v.append(s) }
+            if l.item.submenu != nil { v.append("opens a list") } else if !Self.free(l.path) { v.append("only the owner") }
+            return Item(ref: "e\(7000 + n)", role: "riftdrive menu item", label: l.path.joined(separator: Self.split), value: v.joined(separator: "; "), enabled: l.item.isEnabled, from: Outside.mine)
+        }
+    }
+    /// Uses one line. It is looked up anew by its whole name, because ticks and gray lines can have changed.
+    func use(_ i: Item) -> Did {
+        let hits = lines(bland()).filter { $0.path.joined(separator: Self.split) == i.label }
+        guard hits.count == 1, let l = hits.first else { return .refused("That line is not in riftdrive's menu now.") }
+        guard l.item.submenu == nil else { return .refused("That line only opens a list. Choose one of the lines in it.") }
+        guard Self.free(l.path) else { return .refused("Only the owner can choose this. Tell them where it is: right-click the wave, then \(i.label).") }
+        guard l.item.isEnabled, let job = l.item.representedObject as? Job else { return .refused("That line is gray now. \(l.item.subtitle ?? "")") }
+        Diary.note("menu", "item chosen by riftdrive, as the owner asked")
+        DispatchQueue.main.async { job.go() }     // some open a window
+        return .sent("Chose \(i.label) in riftdrive's menu")
+    }
+
+    private func fill(_ m: NSMenu, _ given: DiveMenuFacts? = nil) {
+        let f = given ?? host.facts()
         m.removeAllItems(); m.autoenablesItems = false
         @discardableResult func add(_ title: String, _ symbol: String = "", on: Bool = true, tick: Bool = false, to menu: NSMenu? = nil, _ job: @escaping () -> Void) -> NSMenuItem {
             let i = NSMenuItem(title: title, action: #selector(run(_:)), keyEquivalent: ""); i.target = self; i.representedObject = Job(job); i.isEnabled = on; i.state = tick ? .on : .off
@@ -97,10 +139,10 @@ struct DiveMenuFacts {
         m.addItem(.separator())
         sub("Text Color", "circle.lefthalf.filled") { s in
             for (n, w) in ["Automatic", "White on Dark", "Black on Light"].enumerated() { add(w, tick: f.tone == n, to: s) { [host] in host.tone(n) } }
-        }.subtitle = f.tone == 0 ? "Dark, unless Watch shows a light background" : "Your choice, on any background"
+        }.subtitle = f.tone == 0 ? "Replies: black on white. Bar: dark, unless Watch shows a light page" : "Your choice, on any background"
         sub("Reply Background", "rectangle.dashed") { s in
             for (n, w) in ReplyPanel.backs.enumerated() { add(w, tick: f.replyBack == n, to: s) { [host] in host.replyBack(n) } }
-        }.subtitle = f.replyBack == 0 ? "Without Watch, the background is not known, so a dark panel is used" : ReplyPanel.backs[f.replyBack]
+        }.subtitle = f.tone == 0 && f.replyBack != 1 ? "White, while Text Color is Automatic" : ReplyPanel.backs[f.replyBack]
         sub("Reply Text Size", "textformat.size") { s in
             for (w, v) in ReplyPanel.sizes { add(w, tick: f.replySize == v, to: s) { [host] in host.replySize(v) } }
         }

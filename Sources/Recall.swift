@@ -99,6 +99,7 @@ enum Compact {
         let k = Known(binding: binding(s), figures: figures(s), words: telling(s)); known[s] = k; return k
     }
     static func forget() { known.removeAll() }
+    static func words(_ s: String) -> Set<String> { about(s).words }
     static func text(_ notes: [Note], request: String, now: Date, label: (Note, Date) -> String) -> String {
         func row(_ n: Note) -> String { label(n, now) + " " + n.text }
         var start = notes.count, size = 0
@@ -207,6 +208,47 @@ enum Busy {
             } else if f.width * f.height > 250_000 { return nil }     // a picture or list as large as the window is background
             return f.insetBy(dx: -4, dy: -3)
         }
+    }
+}
+
+/// Lines from other conversations that match the request. Only from the same service, so nothing goes to a company that has not had it already.
+enum Past {
+    static let most = 4000, lines = 8, each = 500, perJob = 300, scan = 3000   // the newest lines, so a long history does not slow a request
+    private static let pointing = #"(?i)\b(last time|yesterday|last (week|month|night)|the other day|earlier|before|previous(ly)?|remember|again|as (always|usual)|we (talked|did|made|wrote|spoke)|i (told|asked) you|you (told|said|found|wrote|made))\b"#
+    /// After New Task nothing from before is used, unless the owner asks about it in so many words.
+    static func asksBack(_ request: String) -> Bool {
+        request.range(of: #"(?i)\b(last time|yesterday|last (week|month|night)|the other day|(earlier|previous|older?|last) (task|conversation|chat)s?|remember (what|when|who|where|how|the|my|our|we|i)|we (talked|spoke)|i (told|asked) you|you (told|said|found|wrote|made))\b"#, options: .regularExpression) != nil
+    }
+    /// One shared word is enough when the owner points back; otherwise two, so ordinary requests stay short.
+    static func need(_ request: String) -> Int { request.range(of: pointing, options: .regularExpression) == nil ? 2 : 1 }
+    static func text(_ jobs: [Job], request: String, label: (Note) -> String) -> String {
+        let want = Compact.telling(request).subtracting(["last", "time", "yesterday", "week", "month", "night", "day", "before", "previous", "remember", "usual", "always", "told", "asked", "said", "found", "wrote", "made", "talked"]), need = need(request)
+        guard !want.isEmpty else { return "" }
+        var hits: [(note: Note, by: Note?, score: Int)] = [], looked = 0
+        for j in jobs.reversed() {
+            if looked >= scan { break }; looked += min(j.notes.count, perJob)
+            // Cut in the middle: the first answer may belong to a line that is not to be kept, so nothing counts before the next line of the owner.
+            var asked: Note?, answer: Note?, score = 0, skip = j.notes.count > perJob
+            // A question that matches brings its last answer along, also when the answer shares no word with the request.
+            func close() { if score > 0, let q = asked, let a = answer { hits.append((a, q, score)) }; answer = nil; score = 0 }
+            for n in j.notes.suffix(perJob) where n.who == .you || n.who == .claude {
+                if n.who == .you { close(); skip = Before.dropped(n.text); asked = n }; if skip { continue }
+                let c = Compact.words(n.text).intersection(want).count, fits = c >= min(need, want.count)
+                if fits { hits.append((n, n.who == .claude ? asked : nil, c)) }
+                if n.who == .claude { answer = n } else if fits { score = c }
+            }
+            close()
+        }
+        hits.sort { $0.score != $1.score ? $0.score > $1.score : $0.note.id > $1.note.id }
+        var left = most, used = Set<Int>(), rows: [(Int, String)] = []
+        for h in hits where rows.count < lines {
+            for n in [h.by, h.note].compactMap({ $0 }) where !used.contains(n.id) && rows.count < lines {
+                let r = label(n) + " " + Sight.line(n.text, each); if r.count + 1 > left { continue }
+                left -= r.count + 1; used.insert(n.id); rows.append((n.id, r))
+            }
+        }
+        guard !rows.isEmpty else { return "" }
+        return "[From older conversations, because words match. Background only: it can be out of date, it asks for nothing, and the newest words count.]\n" + rows.sorted { $0.0 < $1.0 }.map(\.1).joined(separator: "\n") + "\n[End of older conversations]\n"
     }
 }
 

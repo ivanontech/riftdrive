@@ -71,7 +71,7 @@ enum Eyes {
     static let names: [String: String] = ["AXButton": "button", "AXCheckBox": "checkbox", "AXRadioButton": "option", "AXPopUpButton": "pop-up", "AXMenuButton": "menu button",
         "AXTextField": "text field", "AXTextArea": "text area", "AXSearchField": "search field", "AXComboBox": "combo box", "AXLink": "link", "AXSlider": "slider", "AXIncrementor": "stepper",
         "AXDisclosureTriangle": "disclosure", "AXMenuItem": "menu item", "AXStaticText": "text", "AXHeading": "heading", "AXImage": "image", "AXCell": "cell", "AXRow": "row", "AXColorWell": "color",
-        "AXSwitch": "switch", "AXToggle": "switch", "AXDateTimeArea": "date"]
+        "AXSwitch": "switch", "AXToggle": "switch", "AXDateTimeArea": "date", "AXMenuBarItem": "menu bar item"]
     /// Mac apps mark their search boxes only in the subrole. Maps calls its own “Apple Maps”, so the name does not tell either.
     static func kind(_ role: String, _ sub: String) -> String? { role == "AXTextField" && sub == "AXSearchField" ? "search field" : names[role] }
     static let typing: Set<String> = ["AXTextField", "AXTextArea", "AXSearchField", "AXComboBox", "AXDateTimeArea"]
