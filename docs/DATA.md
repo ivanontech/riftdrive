@@ -1,6 +1,6 @@
 # Privacy: what leaves your Mac
 
-This describes riftdrive 0.23.9. It follows [riftdrive.com/privacy](https://www.riftdrive.com/privacy), which was written for 0.23.6. New since then: Check for Updates asks GitHub, lines from older conversations can go along with a request, and riftdrive can read its own menu and the menu bar.
+This describes riftdrive 0.23.10. It follows [riftdrive.com/privacy](https://www.riftdrive.com/privacy), which was written for 0.23.6. New since then: Check for Updates asks GitHub, lines from older conversations can go along with a request, and riftdrive can read its own menu and the menu bar.
 
 - riftdrive works on your Mac. **We do not receive your requests, your screen, your memories or your keys.** There is no tracking.
 - **The AI company you choose does receive text from you**, and more of it than just your question.
@@ -51,7 +51,7 @@ After some tasks riftdrive sends the same AI model one more request, to find pre
 It is saved encrypted on your Mac, with the encryption key in your login Keychain, and sent only to the company it belongs to. *Check* sends the key and none of your words. If you remove the key you are using, riftdrive goes back to Claude without saying so.
 
 ## What stays on your Mac
-Memories, skills, conversations, sign-ins and keys are saved encrypted in `~/Library/Application Support/com.riftdrive.app`. There is no private mode, so do not tell it secrets. The diagnostics log has times, app names and numbers, not what you said.
+Memories, skills, conversations, sign-ins and keys are saved encrypted in `~/Library/Application Support/com.riftdrive.app`. There is no private mode, so do not tell it secrets. The diagnostics log has times, app names and numbers, not what you said. How loud you usually are is kept as one number for each microphone. It is loudness only and cannot recognise a voice.
 
 ## Other contacts
 - **Check for Updates**, only when you choose it, asks GitHub for the list of versions. It sends nothing about you or your version, but GitHub sees your IP address. The download page then opens in your browser.

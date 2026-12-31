@@ -20,5 +20,6 @@ The DMG on the releases page is made from exactly this folder. Only the script t
 | `TaskBook.swift`, `Recall.swift` | Conversations, tasks and what of them is sent along |
 | `Mind.swift`, `Learn.swift` | Memories, skills, learning |
 | `Turns.swift` | Was that for riftdrive? |
+| `VoiceMemory.swift` | Keeps how loud the owner is |
 | `Eyes.swift`, `Hands.swift`, `Grip.swift` | Reading windows, clicking, letting go |
 | `Client.mm`, `Grok.swift`, `OpenAI.swift`, `ApiModel.swift`, `OwnModel.swift` | The models |

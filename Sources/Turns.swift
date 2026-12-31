@@ -89,20 +89,25 @@ struct Turns {
     /// `crowded`: somebody else keeps talking, see Crowd. `around`: others are heard. Left out, the room counts as quiet, which is the harder case.
     /// `alone`: nobody else as loud has said anything lately, see OwnLevel. It matters only while `loud` is nil, when the owner's level is not known.
     /// `other`: another assistant is the app in front, see `rival`.
-    mutating func sort(_ text:String, began:Double, at time:Double, loud:Double?, busy:Bool, card:Bool,crowded:Bool = false,about:About? = nil,since:Double? = nil,around:Bool = false,alone:Bool = true,other:Bool = false) -> Decision {
-        let d=judge(text,began:began,at:time,loud:loud,busy:busy,card:card,crowded:crowded,about:about,since:since,around:around,alone:alone,other:other); prompts=false
-        if case .ask=d { askedText="" }
+    /// `familiar`: as loud as the owner was in an earlier Talk, see OwnLevel. It counts like the time right after Talk, and only while `loud` is nil.
+    mutating func sort(_ text:String, began:Double, at time:Double, loud:Double?, busy:Bool, card:Bool,crowded:Bool = false,about:About? = nil,since:Double? = nil,around:Bool = false,alone:Bool = true,other:Bool = false,learning:Bool = false,familiar:Bool = false) -> Decision {
+        let d=judge(text,began:began,at:time,loud:loud,busy:busy,card:card,crowded:crowded,about:about,since:since,around:around,alone:alone || (loud==nil && familiar),other:other,familiar:loud==nil && familiar); prompts=false
+        if case .ask=d { askedText=""; asks=0 }
         guard case .unsure=d, !checks else { return d }
         // Asking "was that for me?" after every sentence somebody says is noise. A request or an answer always gets the question. A plain sentence
         // gets it once a minute, so the owner is not left without a sign, and never while they talk to another assistant.
         let w=Turns.words(text), plain=Turns.shape(w,busy:busy)==0 && !(card && Turns.answer(w) != nil)
-        prompts = !plain || (!card && !other && time-plainAt>=Turns.plainEvery)
+        // While it is not learned how loud the owner is, every sentence held back gets the question, because a "yes" is what teaches it. Six times at most,
+        // then once a minute again, and not while others keep talking.
+        let eager = learning && !around && !crowded && asks<Turns.mostAsks && time-plainAt>=Turns.askEvery
+        prompts = !plain || (!card && !other && (eager || time-plainAt>=Turns.plainEvery)); if prompts, plain, eager { asks += 1 }
         if prompts { askedText=unsureText; askedAt=time; if plain { plainAt=time } }
         return d
     }
     /// True when the phrase just held back is worth the question on screen. Only then does a "yes" take it, and it takes that phrase, not a later one.
     private(set) var prompts=false
-    private var askedText="", askedAt = -100.0, plainAt = -1000.0
+    private var askedText="", askedAt = -100.0, plainAt = -1000.0, asks=0
+    static let mostAsks = 6, askEvery = 5.0
     static let plainEvery = 60.0
     /// Another assistant the owner may be speaking to.
     static func rival(_ bundle:String) -> Bool { ["com.openai.","com.anthropic."].contains { bundle.lowercased().hasPrefix($0) } }
@@ -120,7 +125,7 @@ struct Turns {
     static func heardYou(known:Bool) -> String { known ? "yes, I can hear you. Go ahead" : "yes, I can hear you. Start with “riftdrive”" }
     /// What the bar says while it listens. "Just talk" was wrong once the time after Talk had passed and the owner's level was still not known.
     static func idleHint(known:Bool,open:Bool) -> String { known || open ? "just talk" : "start with “riftdrive”" }
-    private mutating func judge(_ text:String, began:Double, at time:Double, loud:Double?, busy:Bool, card:Bool,crowded:Bool,about:About?,since:Double?,around:Bool,alone:Bool,other:Bool) -> Decision {
+    private mutating func judge(_ text:String, began:Double, at time:Double, loud:Double?, busy:Bool, card:Bool,crowded:Bool,about:About?,since:Double?,around:Bool,alone:Bool,other:Bool,familiar:Bool) -> Decision {
         why=""; checks=false
         var raw=text.trimmingCharacters(in:.whitespacesAndNewlines), said=Turns.words(raw)
         if said.isEmpty || Turns.forOther(raw) { return .ignore }
@@ -142,7 +147,7 @@ struct Turns {
         // "I want you to" ... "make a presentation": the rest belongs to it, unless it came from far away.
         var joined=false
         if !far, !stub.isEmpty { if began <= stubAt+Turns.stubLife, !Turns.broadcast(said) { raw=stub+" "+raw; said=Turns.words(raw); joined=true }; stub="" }
-        let again = same(said,at:time), open = joined || began <= nextUntil, near = loud.map { $0 >= Turns.close } ?? open
+        let again = same(said,at:time), open = joined || began <= nextUntil || familiar, near = loud.map { $0 >= Turns.close } ?? open
         // What was added in 0.23.6 is a weaker sign than the older rules, so it counts only from close by. From farther away it is as before: nothing.
         let sign=Turns.sign(said,busy:busy), shape = sign.weak && !near && !joined ? 0 : sign.shape
         func take() -> Decision { unsureText=""; nextUntil = -1; return .ask(raw) }
@@ -535,11 +540,23 @@ struct Crowd {
     func on(at: Double) -> Bool { said.reduce(0) { $0 + (at - $1.at <= Self.span ? $1.n : 0) } >= Self.enough }
 }
 
-/// How loud the owner is, learned anew after each Talk. One sentence that was only taken for the owner's must not set it: it may have been the
+/// How loud the owner is. Learned after each Talk, starting from what was learned before with the same microphone, see VoiceMemory. One sentence that was only taken for the owner's must not set it: it may have been the
 /// television, and everything the television says after that would sound like the owner. Until a second one agrees, the first only tells
 /// which voices are quieter than that. It never makes a voice count.
 struct OwnLevel {
     private(set) var db: Double?
+    /// From an earlier Talk. All it does: a voice about as loud as that is heard as if Talk had just been pressed, see `familiar`. It gives no loudness, so
+    /// nothing is taken for close or ignored as too quiet because of an old number. What is learned in this Talk is learned as before.
+    private var kept: Double?, doubted = false, steady = 0
+    /// `below` lies between the owner on another day, about 5 dB, and a television clearly behind them, about 10. Louder than before is most often the owner
+    /// nearer to the microphone, so there is more room `above`. `chatter`: words in half a minute.
+    static let below = 7.0, above = 9.0, chatter = 24, enough = 5
+    init(kept: Double? = nil) { self.kept = kept }
+    private var recalled: Double? { db == nil && !doubted ? kept : nil }
+    /// What is known now, from this Talk or an earlier one.
+    var level: Double? { db ?? recalled }
+    /// What is good enough to keep: said with the name, said twice or confirmed, or five sentences taken in a row that were alike.
+    var worth: Double? { sure || steady >= Self.enough ? db : nil }
     private var first: Double?, last: Double?, sure = false, others: [(at: Double, db: Double, n: Int)] = [], under: [(at: Double, n: Int)] = []
     static let alike = 6.0, span = 30.0, few = 8
     /// For parting the voices in what was heard.
@@ -556,6 +573,12 @@ struct OwnLevel {
     func foreground(_ h: Double, at t: Double) -> Bool {
         under.reduce(0) { $0 + (t - $1.at <= Self.span ? $1.n : 0) } + others.reduce(0) { $0 + (t - $1.at <= Self.span && $1.db < h - Self.alike ? $1.n : 0) } >= Self.few
     }
+    /// Not learned in this Talk yet, but about as loud as the owner was before, and there has not been much talk as loud as this lately. A television never
+    /// pauses, so it passes that limit within seconds. A few sentences of the owner that were held back do not.
+    func familiar(_ h: Double?, at t: Double) -> Bool {
+        guard let h, let k = recalled, (-Self.below ... Self.above).contains(h - k) else { return false }
+        return others.reduce(0) { $0 + (t - $1.at <= Self.span && $1.db >= h - Self.alike ? $1.n : 0) } < Self.chatter
+    }
     /// Nobody else as loud as this has said anything lately. Quieter talk does not matter. If somebody quieter has been talking, this is the louder voice of
     /// two, so an earlier sentence as loud was the owner's own that was not taken, not another person's.
     func alone(_ h: Double?, at t: Double) -> Bool {
@@ -566,6 +589,7 @@ struct OwnLevel {
     mutating func passed(_ h: Double?, words n: Int, at t: Double) { guard let h else { return }; others.removeAll { t - $0.at > Self.span }; others.append((t, h, n)) }
     /// A sentence was taken. `sure`: with the name, said twice or confirmed. `alone`: see above.
     mutating func took(_ h: Double, sure s: Bool, alone: Bool, at t: Double = 0) {
+        if !alone { steady = 0 } else if let l = level ?? last, abs(h - l) <= Self.alike { steady += 1 } else { steady = 1 }
         last = h
         if s, !sure { sure = true; if db == nil || h > db! { db = h; return } }
         if let d = db {
@@ -577,7 +601,7 @@ struct OwnLevel {
         if let f = first, abs(f - h) <= Self.alike { db = Pace.level(f, h); first = nil } else if foreground(h, at: t), h >= (first ?? h) - Self.alike { db = h; first = nil } else { first = max(first ?? h, h) }
     }
     /// The assistant said that the sentence was not for it, so what was learned from it goes. A level the owner confirmed stays.
-    mutating func wrong(words n: Int, at t: Double) { passed(last, words: n, at: t); if !sure { db = nil; first = nil } }
+    mutating func wrong(words n: Int, at t: Double) { passed(last, words: n, at: t); steady = 0; if !sure { db = nil; first = nil; doubted = true } }
 }
 
 /// The conversation so far as a cue for who is being spoken to. It can be wrong in both directions, so an unclear phrase is asked about,

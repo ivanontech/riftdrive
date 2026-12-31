@@ -91,8 +91,9 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
     var tickAt=0.0, facts=""
     var voice="", entryVoice=false, filledAt=0.0, latency=Latency(), handsFree=true, model="", lastSay="", connecting=false, modeChosen=false, hint="", hintAt = -100.0, shownAt=0.0, shownText="", replying=false, stoppedAt = -100.0
     var finals=[Voices.Word](), drafts=[Voices.Word](), mineLevel:Double?, spokeAt:Double?, heardFrom:Double?, typedAt:Double?, nearby=Crowd(), crowd=0, blurred=false, ear=StopEar(), stopBy="Stop button, shortcut or menu", renewing=false, renewed=false, renewals=[Double](), cardNote=""
-    var ownerLevel:Double? { learned.db }
-    var loudness=[Voices.Level](), cut=0, learned=OwnLevel()   // of this listening session only; no sound is kept
+    var ownerLevel:Double? { learned.level }
+    var micCode="", levelBefore:Double?      // which microphone the level belongs to and what was kept for it, see VoiceMemory
+    var loudness=[Voices.Level](), cut=0, learned=OwnLevel()   // no sound is kept
     let gpt=OpenAIClient()
     var askPlan=false, gptNext=false, brain=Brain.claude, asideAt=0.0
     var claude=ClaudeFacts(), claudePath="", planOK=false, retry:UInt64?
@@ -109,7 +110,7 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
     lazy var mindWindow=MindWindow(mind:mind,book:book)
     var waitingSince=[UInt64:Double](), wasOnline=false, wentOff=0.0, lostTold=false
     lazy var historyWindow=HistoryWindow(history)
-    lazy var dive:DiveMenu={ var h=menuHost(); h.updates={ [weak self] in self?.menu.openUpdates() }; return DiveMenu(h) }()
+    lazy var dive:DiveMenu={ var h=menuHost(); h.forgetLevel={ [weak self] in guard let self else { return }; VoiceMemory.forget(); levelBefore=nil; learned=OwnLevel(); show("Forgotten. riftdrive learns again how loud you are from your next requests.") }; h.updates={ [weak self] in self?.menu.openUpdates() }; return DiveMenu(h) }()
     lazy var setup=SetupWindow(guide:guide,host:setupHost())
     let send=NSButton(), unsure=NSButton(), yes=CardButton(), no=CardButton(), entry=NSTextField(), mode=NSPopUpButton()
     let transcript=NSTextField(wrappingLabelWithString:""), cardText=NSTextField(wrappingLabelWithString:""), cardWarn=NSTextField(wrappingLabelWithString:"")
@@ -539,7 +540,7 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
         agent.notForMe={ [weak self] r in
             guard let self else { return }
             // Somebody else was talking: their words count as that, their loudness is forgotten, and listening without the name does not start again.
-            self.nearby.heard(Turns.words(r).count,at:self.now); self.learned.wrong(words:Turns.words(r).count,at:self.now); self.turns.talk(at:self.now,for:-1)
+            self.nearby.heard(Turns.words(r).count,at:self.now); self.learned.wrong(words:Turns.words(r).count,at:self.now); if self.learned.worth==nil { VoiceMemory.undo(to:self.levelBefore,self.micCode) }; self.turns.talk(at:self.now,for:-1)
             self.paint("that did not sound like it was for me")
         }
         agent.say={ [weak self] in self?.lastSay=$0; if !$0.isEmpty { self?.lastReply=$0; self?.lastReplyAt=self?.now ?? 0 }; self?.show($0,by:self?.modelUsed ?? "",long:Brief.wantsLong(self?.agent.asked ?? ""),reply:true) }
@@ -919,8 +920,8 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
             watch=NotificationCenter.default.addObserver(forName:.AVAudioEngineConfigurationChange,object:e,queue:.main) { [weak self] _ in
                 Task { @MainActor in if let self, self.id==token { self.halt("Audio route changed · stopped") } }
             }
-            loudness=[]; finals=[]; drafts=[]; crowd=0; nearby=Crowd(); if !renewed { learned=OwnLevel(); turns.talk(at:now,for:Turns.followUp) }; renewed=false; lastBuffer=now; phase = .listening; warmUp()
-            voice=handsFree ? "Listening · just talk" : "Listening · start with “riftdrive”"; history.add(.permission,.done,"Microphone on · \(route)"); Diary.note("voice","microphone on, \(route), hands-free \(handsFree ? "on" : "off")")
+            loudness=[]; finals=[]; drafts=[]; crowd=0; nearby=Crowd(); if !renewed { micCode=VoiceMemory.mic(reduced:UserDefaults.standard.bool(forKey:"isolate")); levelBefore=VoiceMemory.load(micCode); learned=OwnLevel(kept:levelBefore); turns.talk(at:now,for:Turns.followUp) }; renewed=false; lastBuffer=now; phase = .listening; warmUp()
+            voice=handsFree ? "Listening · just talk" : "Listening · start with “riftdrive”"; history.add(.permission,.done,"Microphone on · \(route)"); Diary.note("voice","microphone on, \(route), hands-free \(handsFree ? "on" : "off"), your level \(ownerLevel==nil ? "not learned yet" : "remembered")")
         } catch { if id==token { halt("Audio setup error \((error as NSError).code) · stopped") } }
     }
     func update() {
@@ -1005,10 +1006,10 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
             return
         }
         turns.alias = brain == .claude || brain == .claudeKey   // "Opus" and "Claude" are not names for ChatGPT
-        let heardAt=mineLevel, loud=learned.next(heardAt,at:now)
+        let heardAt=mineLevel, loud=learned.next(heardAt,at:now), familiar=learned.familiar(heardAt,at:now)
         let windowOpen=turns.open(at:began), since=began-lastReplyAt, warm=windowOpen || since<Turns.warm
         let about=About(request:agent.asked,reply:lastReply,app:agent.target?.localizedName ?? ""), repeated=turns.repeats(text,at:now), alone=learned.alone(heardAt,at:now)
-        var verdict=turns.sort(text,began:began,at:now,loud:loud,busy:agent.busy,card:agent.card != nil || planCard || backCard || recover != nil,crowded:stricter && nearby.on(at:now),about:about,since:lastReply.isEmpty ? nil : since,around:nearby.nonstop(at:now),alone:alone,other:Turns.rival(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""))
+        var verdict=turns.sort(text,began:began,at:now,loud:loud,busy:agent.busy,card:agent.card != nil || planCard || backCard || recover != nil,crowded:stricter && nearby.on(at:now),about:about,since:lastReply.isEmpty ? nil : since,around:nearby.nonstop(at:now),alone:alone,other:Turns.rival(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""),learning:learned.db==nil,familiar:familiar)
         if case .ask=verdict { nearby.took(Turns.words(text).count) }
         // Saying the waiting step again is an answer to it, not a correction. As a correction it withdrew the question, and it came back.
         if verdict != .stop, let w=agent.waitingStep, Turns.echoes(text,step:w.words), (loud ?? 0)>=Turns.quieter { verdict = .ask(text) }
@@ -1019,7 +1020,7 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
         if verdict != .stop, agent.card != nil || planCard || backCard, Turns.nearStop(text) { Diary.note("stop","close to a stop phrase while a question was on screen"); verdict = .stop }
         do { let kind:String; switch verdict { case .stop: kind="stop"; case .ignore: kind="ignored"; case .summoned: kind="name only"; case .unsure: kind=turns.checks && !mixed ? "answered on the bar, nothing sent" : "unsure"; case .ask: kind="taken"; case .more: kind="unfinished, waiting" }
             let w=Turns.words(text)   // numbers only, never the words
-            Diary.note("voice","\(kind), level "+(loud.map { String(format:"%+.0f dB",$0) } ?? "not learned yet")+", shape \(Turns.shape(w,busy:agent.busy)), \(w.count) words"+(windowOpen ? ", no name needed" : "")+(stricter && nearby.on(at:now) ? ", others talking" : "")+(mixed ? ", mixed with other talk" : "")+(agent.card != nil || planCard || backCard ? ", question on screen" : "")+(turns.why.isEmpty || kind=="taken" ? "" : ", because: "+turns.why)+(kind=="unsure" && !mixed && !turns.prompts ? ", not asked" : ""),bad:kind=="unsure") }
+            Diary.note("voice","\(kind), level "+(loud.map { String(format:"%+.0f dB",$0) } ?? (familiar ? "like before, not confirmed yet" : "not learned yet"))+", shape \(Turns.shape(w,busy:agent.busy)), \(w.count) words"+(windowOpen ? ", no name needed" : "")+(stricter && nearby.on(at:now) ? ", others talking" : "")+(mixed ? ", mixed with other talk" : "")+(agent.card != nil || planCard || backCard ? ", question on screen" : "")+(turns.why.isEmpty || kind=="taken" ? "" : ", because: "+turns.why)+(kind=="unsure" && !mixed && !turns.prompts ? ", not asked" : ""),bad:kind=="unsure") }
         switch verdict { case .ignore,.unsure: if !mixed { learned.passed(heardAt,words:Turns.words(text).count,at:now) }; default: break }
         switch verdict {
         case .stop: spokenStop(text)
@@ -1030,9 +1031,9 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
         case .more: paint("go on, I am listening")
         case .unsure:
             if turns.checks, !mixed { paint(Turns.heardYou(known:ownerLevel != nil)); hintAt=now+4 }      // shown for 8 s
-            else if mixed || turns.prompts { paint(mixed ? "someone else is talking as loud as you, please say it again" : loud==nil && !windowOpen ? "not sure that was for me. Say “yes”, or start with “riftdrive”" : "not sure that was for me. Say “yes”, or say it again") }
+            else if mixed || turns.prompts { paint(mixed ? "someone else is talking as loud as you, please say it again" : learned.db==nil ? "was that for me? Say “yes”, and I learn how loud you are" : "not sure that was for me. Say “yes”, or say it again") }
         case .ask(let q):
-            if let h=heardAt { learned.took(h,sure:repeated || Turns.confirms(Turns.words(text)) || text.range(of:Turns.name,options:.regularExpression) != nil,alone:alone,at:now) }   // a stray first sentence must not set the level
+            if let h=heardAt { learned.took(h,sure:repeated || Turns.confirms(Turns.words(text)) || text.range(of:Turns.name,options:.regularExpression) != nil,alone:alone,at:now); if let l=learned.worth { VoiceMemory.save(l,micCode) } }   // a stray first sentence must not set the level
             // Without the name, the assistant judges first whether it was meant for it. That is part of the same request.
             overheard=text.range(of:Turns.name,options:.regularExpression)==nil
             spoken(q,from:from); overheard=false

@@ -32,6 +32,7 @@ struct DiveMenuFacts {
     var share: () -> Void
     var useKey, setKey: (KeyMaker) -> Void
     var updates: () -> Void = {}
+    var forgetLevel: () -> Void = {}
 }
 
 @MainActor final class DiveMenu: NSObject, NSMenuDelegate {
@@ -55,7 +56,8 @@ struct DiveMenuFacts {
     static func free(_ p: [String]) -> Bool {
         guard let top = p.first, let last = p.last else { return false }
         switch top {
-        case "Type…", "Hands-Free", "Stricter While Others Talk", "Background Sound", "This Task's Use", "Text Color", "Reply Background", "Reply Text Size", "History", "Setup & Permissions…", "Check for Updates…", "Donate…": return true
+        case "Type…", "Hands-Free", "Stricter While Others Talk", "This Task's Use", "Text Color", "Reply Background", "Reply Text Size", "History", "Setup & Permissions…", "Check for Updates…", "Donate…": return true
+        case "Background Sound": return last != "Forget How Loud I Am"
         case "Memory": return ["What You Asked Me to Remember…", "Learn by Itself"].contains(last)
         case "Diagnostics": return last == "Show Log in Finder"
         case "Claude": return ["Claude Code Decides", "Haiku, fastest", "Sonnet", "Opus"].contains(last)
@@ -110,6 +112,7 @@ struct DiveMenuFacts {
         sub("Background Sound", "waveform.badge.minus") { s in
             add("Reduce It With macOS (Try It)", tick: f.isolate, to: s, host.isolate).subtitle = "Other sound may get quieter while Talk is on"
             add("Choose Voice Isolation…", on: f.isolate && f.live, to: s, host.micMode).subtitle = f.isolate ? "While Talk is on. Opens the macOS microphone menu" : "Turn the first one on, then press Talk"
+            add("Forget How Loud I Am", to: s, host.forgetLevel).subtitle = "Learned again from your next requests"
         }.subtitle = f.isolate ? "Reduced by macOS" : "Off"
         let modes = ["Off, Chat Only", "Ask Before Each Step", "Go, No Questions Before Steps"]
         sub("Use This Mac", "cursorarrow.motionlines") { s in

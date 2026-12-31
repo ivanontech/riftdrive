@@ -16,7 +16,7 @@ A voice-first assistant for the Mac. Press Talk, say what you want, and it works
 A typed request asks riftdrive to click the blank document and type "Hello from riftdrive!". From *Send* to *Done* takes about 8 seconds.
 
 - **Real recording, real speed,** nothing cut out. Only the menu bar and the empty lower part of the window are cropped. The request was typed before the recording starts, so you see only the end of it.
-- **riftdrive 0.23.8 in Go,** so it did not ask before clicking and typing. The model was Claude (`claude-opus-5-5`). Replies look different in 0.23.9: black words on white.
+- **riftdrive 0.23.8 in Go,** so it did not ask before clicking and typing. The model was Claude (`claude-opus-5-5`). Replies look different since 0.23.9: black words on white.
 - **One short, harmless task.** It does not show Talk, and it does not mean longer tasks work.
 
 <details><summary>The result as a still picture</summary>
@@ -26,7 +26,7 @@ A typed request asks riftdrive to click the blank document and type "Hello from 
 **On this page:** [Download](#download) · [Is it for you?](#is-it-for-you) · [Features](#features) · [Things to say](#things-to-say) · [How a task runs](#how-a-task-runs) · [Your AI account](#your-ai-account) · [Start](#start) · [Hands-free](#hands-free-leave-the-microphone-on) · [Privacy](#privacy-in-short) · [Known problems](#known-problems) · [Tests](#what-was-tested) · [Questions](#questions)
 
 ## Download
-**[Open the page of the latest version](https://github.com/ivanontech/riftdrive/releases/latest)** (0.23.9) and take the file ending in `.dmg`. "Source code" there is not the app. The app is signed by Warren Baum and checked by Apple.
+**[Open the page of the latest version](https://github.com/ivanontech/riftdrive/releases/latest)** (0.23.10) and take the file ending in `.dmg`. "Source code" there is not the app. The app is signed by Warren Baum and checked by Apple. [What's changed](CHANGELOG.md) lists what is new in each version.
 
 You need a Mac with Apple silicon (M1 or newer), macOS 26 or later, and US English for Talk. You can type instead.
 
@@ -121,7 +121,7 @@ Press **Talk** once and keep going. With *Hands-Free* on, you do not press Send,
 
 1. **Pick a quiet place,** with no TV, other people or other voice assistant. Under *Use This Mac*, choose **Chat Only** or **Ask Before Each Step**.
 2. Check that **Hands-Free** is ticked in the riftdrive menu. It is on from the start.
-3. Press **Talk**, say your request, then be quiet for a moment. It goes out by itself. If the bar says to start with "riftdrive", put the name first; it does not know yet how loud you are.
+3. Press **Talk**, say your request, then be quiet for a moment. It goes out by itself. If the bar says to start with "riftdrive", put the name first; it does not know yet how loud you are. It remembers that for next time.
 4. Wait for the answer, then say the next one. **The microphone stays on.**
 5. To finish, press **Stop** in the bar, or Control-Shift-Command-Period. Saying "stop listening" does the same. "Stop" or "stop the task" ends only the task and leaves the microphone on.
 
@@ -146,13 +146,13 @@ riftdrive also hides card-like numbers and common key formats in text from your 
 All of it, with limits: **[docs/DATA.md](docs/DATA.md)**.
 
 ## Known problems
-- **0.23.9 has little real use behind it.** It came out as a test build first, and its maker then approved it as the release. No measured real-use test of it was recorded. The real-use tests named here were made with 0.23.7 and 0.23.8.
-- **Background speech:** in a simulation with 400 new phrases, 0.23.8 obeyed 34 that were not meant for it, about 1 in 12. 0.23.9 was not measured with new phrases; with the known ones it did the same as 0.23.8. That is not a real room. In a real test of 0.23.7 in Chat Only with a TV on it answered twice without being asked. It is weakest right after you press Talk, before it knows how loud you are.
+- **0.23.10 has little real use behind it.** It came out as a test build first, and its maker installed it and then approved it as the release. No measured real-use test of it was recorded. The real-use tests named here were made with 0.23.7 and 0.23.8.
+- **Background speech:** in a simulation with 400 new phrases, 0.23.8 obeyed 34 that were not meant for it, about 1 in 12. Later versions were not measured with new phrases; with the known ones they did the same. That is not a real room. In a real test of 0.23.7 in Chat Only with a TV on it answered twice without being asked. It is weakest right after you press Talk, before it knows how loud you are. With only a TV on, 0.23.10 obeyed 46 sentences in 66 simulated minutes when it remembered your level; 0.23.9 obeyed 36.
 - **Do not rely on your voice to stop it.** "Stop", "stop the task" and similar phrases end the task, but that was tested with written words, not with real speech. It can miss them, and a TV that says "stop" can end your task. The Stop button and the shortcut are the sure way.
-- **It may want its name first.** Until it knows how loud you are, you can leave out "riftdrive" only for about 20 seconds after Talk or a reply. The bar tells you.
+- **It may want its name first.** Until it knows how loud you are, you can leave out "riftdrive" only for about 20 seconds after Talk or a reply. The bar tells you, or asks "was that for me?" A "yes" teaches it. It remembers your level for each microphone, so this is mostly the first time; *Background Sound > Forget How Loud I Am* starts over.
 - **Other voice assistants:** if ChatGPT or another assistant is listening too, riftdrive can take words meant for it. While ChatGPT, Codex, Skydive or Claude is the app in front it leaves ordinary sentences alone, but a request such as "can you ..." can still be taken.
-- It can show "not sure that was for me" while people talk nearby, at most once a minute for ordinary sentences.
-- **Slow:** a simple web task took about 36 seconds with 0.23.7. 0.23.9 saves some waits, about a fifth of the time in a simulation of five short tasks.
+- It can show "not sure that was for me" while people talk nearby. Once it knows how loud you are, that is at most once a minute for ordinary sentences.
+- **Slow:** a simple web task took about 36 seconds with 0.23.7. Since 0.23.9 it saves some waits, about a fifth of the time in a simulation of five short tasks.
 - It can ask again after a yes, or leave a related tab open.
 - Searching in Apple Maps can fail, mostly when an open place card hides the search field.
 - Without *Watch*, the bar stays dark, also on a light page. *Text Color* in the menu changes that, and the look of the replies.
@@ -160,18 +160,19 @@ All of it, with limits: **[docs/DATA.md](docs/DATA.md)**.
 ## What was tested
 | Test | Result |
 |---|---|
-| 0.23.9 offline, on a pretend Mac | 3,250 checks passed |
-| 0.23.9, 330 known background phrases, simulated | 28 obeyed, limit 36 |
-| 0.23.9, 270 known requests, simulated | 28 missed, limit 28 |
-| **0.23.8, 400 new background phrases, simulated** | **Failed:** 34 obeyed, limit 31. Not measured again for 0.23.9 |
-| 0.23.8, 200 new requests, simulated | 19 missed. Not measured again for 0.23.9 |
-| Real use of 0.23.9 | No measured test |
+| 0.23.10 offline, on a pretend Mac | 3,298 checks passed |
+| 0.23.10, 330 known background phrases, simulated | 28 obeyed, limit 36 |
+| 0.23.10, 270 known requests, simulated | 28 missed, limit 28 |
+| 0.23.10, only a TV as loud as you, your level remembered, simulated | 46 sentences obeyed in 66 minutes, limit 99 |
+| **0.23.8, 400 new background phrases, simulated** | **Failed:** 34 obeyed, limit 31. Not measured again since |
+| 0.23.8, 200 new requests, simulated | 19 missed. Not measured again since |
+| Real use of 0.23.10 | Installed on one MacBook, its data stayed intact. No measured test |
 | Real use of 0.23.8 in Go, typed, one person | One short task worked, in about 8 seconds |
 | Real use of 0.23.7 in Go, TV on, one person | One web task worked, in about 36 seconds |
 | Real use of 0.23.7 in Chat Only, TV on | Answered twice without being asked |
 | Real API keys, long tasks, Maps search | Not tested on a real Mac |
 
-Details: [0.23.9](docs/releases/0.23.9.md) and [0.23.8](docs/releases/0.23.8.md).
+Details: [0.23.10](docs/releases/0.23.10.md), [0.23.9](docs/releases/0.23.9.md) and [0.23.8](docs/releases/0.23.8.md).
 
 ## Questions
 **Does it cost anything?** riftdrive is free. Your AI company may charge you, and an API key is charged for every request.
