@@ -23,7 +23,7 @@ A typed request asks riftdrive to click the blank document and type "Hello from 
 <p align="center"><img src="docs/images/demo.png" width="800" alt="Screenshot. A TextEdit document contains the words Hello from riftdrive! Beside it are the riftdrive bar, which says Done, the request box set to Go with no questions before steps, and a reply that confirms the text."></p>
 </details>
 
-**On this page:** [Download](#download) · [Is it for you?](#is-it-for-you) · [Features](#features) · [Things to say](#things-to-say) · [How a task runs](#how-a-task-runs) · [Your AI account](#your-ai-account) · [Start](#start) · [Privacy](#privacy-in-short) · [Known problems](#known-problems) · [Tests](#what-was-tested) · [Questions](#questions)
+**On this page:** [Download](#download) · [Is it for you?](#is-it-for-you) · [Features](#features) · [Things to say](#things-to-say) · [How a task runs](#how-a-task-runs) · [Your AI account](#your-ai-account) · [Start](#start) · [Hands-free](#hands-free-leave-the-microphone-on) · [Privacy](#privacy-in-short) · [Known problems](#known-problems) · [Tests](#what-was-tested) · [Questions](#questions)
 
 ## Download
 **[Open the releases page](https://github.com/ivanontech/riftdrive/releases)** and take the file ending in `.dmg` from the newest version. "Source code" there is not the app. The app is signed by Warren Baum and checked by Apple.
@@ -114,6 +114,19 @@ riftdrive has no AI model of its own and comes with no account or key. Set up **
 4. **Stop** in the bar, or Control-Shift-Command-Period from any app, ends a task. It cannot undo a step. **Use these rather than your voice:** see [Known problems](#known-problems).
 
 Each step in detail: **[docs/INSTALL.md](docs/INSTALL.md)**. Modes, hearing, tasks: **[docs/USE.md](docs/USE.md)**.
+
+## Hands-free: leave the microphone on
+Press **Talk** once and keep going. With *Hands-Free* on, you do not press Send, and you do not press Talk again for the next request.
+
+1. **Pick a quiet place,** with no TV, other people or other voice assistant. Under *Use This Mac*, choose **Chat Only** or **Ask Before Each Step**.
+2. Check that **Hands-Free** is ticked in the riftdrive menu. It is on from the start.
+3. Press **Talk**, say your request, then be quiet for a moment. It goes out by itself.
+4. Wait for the answer, then say the next one. **The microphone stays on.**
+5. To finish, press **Stop** in the bar, or Control-Shift-Command-Period. **Do not say "stop" if you want to keep talking:** in 0.23.8 that also turns the microphone off.
+
+**While the microphone is on,** what riftdrive takes for a request goes to your AI company as text, also when it came from a TV or another person. Do not leave it on in *Go* near them: in Go it acts without asking.
+
+**How far this is tested:** in one real session it kept listening after an answer until Stop was pressed. A TV and another assistant were on, and it also took a sentence that was not meant for it. In a simulated quiet room, with four requests after one press of Talk, it understood 160 of 160. Leaving it on for hours has not been tested.
 
 ## Privacy in short
 - We do not receive your requests, your screen, your memories or your keys. There is no tracking.
