@@ -10,18 +10,47 @@ A voice-first assistant for the Mac. Press Talk, say what you want, and it works
 > - **It acts without asking.** Once you allow it to control your Mac, *Go* is on: it does not ask before a step, not even before it sends, buys or deletes.
 > - **It can take a TV or another person for you.** It failed its newest test for this. Do not use Go near a TV or other people.
 
+## See it work
+<p align="center"><img src="docs/images/demo.gif" width="800" alt="Screen recording of about 10 seconds. A blank TextEdit document is open, with the riftdrive bar and a typed request in front. After Send, the bar says Thinking, Asked Claude. A marker named riftdrive appears, the words Hello from riftdrive! are typed into the document, and the bar says Done. A reply confirms the result."></p>
+
+A typed request asks riftdrive to click the blank document and type "Hello from riftdrive!". From *Send* to *Done* takes about 8 seconds.
+
+- **Real recording, real speed,** nothing cut out. Only the menu bar and the empty lower part of the window are cropped. The request was typed before the recording starts, so you see only the end of it.
+- **riftdrive 0.23.8 in Go,** so it did not ask before clicking and typing. The model was Claude (`claude-opus-5-5`).
+- **One short, harmless task.** It does not show Talk, and it does not mean longer tasks work.
+
+<details><summary>The result as a still picture</summary>
+<p align="center"><img src="docs/images/demo.png" width="800" alt="Screenshot. A TextEdit document contains the words Hello from riftdrive! Beside it are the riftdrive bar, which says Done, the request box set to Go with no questions before steps, and a reply that confirms the text."></p>
+</details>
+
+**On this page:** [Download](#download) · [Is it for you?](#is-it-for-you) · [Features](#features) · [Things to say](#things-to-say) · [How a task runs](#how-a-task-runs) · [Your AI account](#your-ai-account) · [Start](#start) · [Privacy](#privacy-in-short) · [Known problems](#known-problems) · [Tests](#what-was-tested) · [Questions](#questions)
+
 ## Download
 **[Open the releases page](https://github.com/ivanontech/riftdrive/releases)** and take the file ending in `.dmg` from the newest version. "Source code" there is not the app. The app is signed by Warren Baum and checked by Apple.
 
 You need a Mac with Apple silicon (M1 or newer), macOS 26 or later, and US English for Talk. You can type instead.
+
+## Is it for you?
+| Good | Not so good |
+|---|---|
+| **Free and open source** (Apache 2.0). No riftdrive account or key | You need your own AI account, and its company may charge you |
+| **You choose the AI:** Claude, OpenAI, Grok or your own server | Only the Claude plan was used in real tests |
+| **Speech becomes text on your Mac.** Sound and pictures are not sent to the AI | Text is sent, and that can include private text on your screen |
+| **Some commands need no AI,** such as "Open Notes" | Bigger tasks are slow: a simple web task took about 36 seconds |
+| **Ask Before Each Step** lets you approve what it does | **It is not on by itself.** In Go it does not ask, not even before it sends, buys or deletes |
+| **One shortcut stops it** from any app | Stop cannot undo a step already taken |
+| You can read, edit and delete what it remembers | Memories go to your AI company from the start, unless you turn that off |
+| Signed, and checked by Apple. A 3 MB download that uses only Apple's own frameworks | An early preview. Nobody outside the project has checked it |
+
+**Try it if** you like testing early Mac tools and can watch it work. **Wait if** you need something dependable, use an Intel Mac, or would run it near a TV or other people.
 
 ## Features
 Real use so far is one person's Mac. "Offline" means tests with a pretend Mac and made-up requests, not real use.
 
 | Feature | What it does | Modes | Tested |
 |---|---|---|---|
-| **Talk or type** | Press Talk and speak, or type. macOS turns speech into text on your Mac | All | Real use with 0.23.7. It answered a TV twice |
-| **Works in your apps** | Reads the window in front, then clicks, types, scrolls and uses menus. The model can send up to eight steps at once; then it looks again | Ask, Go | One real web task with 0.23.7. Long tasks offline only |
+| **Talk or type** | Press Talk and speak, or type. macOS turns speech into text on your Mac | All | Talk: real use with 0.23.7. It answered a TV twice. Typing: one real request with 0.23.8 |
+| **Works in your apps** | Reads the window in front, then clicks, types, scrolls and uses menus. The model can send up to eight steps at once; then it looks again | Ask, Go | One real web task with 0.23.7 and one short typing task with 0.23.8. Long tasks offline only |
 | **Simple commands without AI** | "Open Notes", "Scroll down" or "Go to YouTube" run without asking a model | Ask, Go | Offline |
 | **Follow-ups** | "Now make it shorter" can point to an earlier request. Older parts of a long conversation are shortened | All | Offline |
 | **Task list** | Ask for something else meanwhile and it comes next. After a pause, say "continue the task" | Ask, Go | Offline |
@@ -37,6 +66,33 @@ Real use so far is one person's Mac. "Offline" means tests with a pretend Mac an
 **Memories and skills are not private from your AI company.** Saved memories and matching skills go along with your requests from the start, and learning sends extra requests. Both can be turned off under *Memory*.
 
 riftdrive is set to refuse System Settings, Keychain Access, Apple Passwords, 1Password, Bitwarden, Dashlane and LastPass. Other password apps are not on the list.
+
+## Things to say
+**Without AI.** These run on your Mac and cost nothing. In Chat Only they do not run.
+
+| Say or type | What happens |
+|---|---|
+| "Open Notes" · "Quit Notes" · "Restart Notes" | Opens, quits or reopens an app. The app may ask about unsaved work |
+| "Go to YouTube" · "Open example.com in Safari" | Opens a website |
+| "Search Google for lighthouse pictures" | Opens the search |
+| "Scroll down" · "Press Command plus S" | Scrolls, or presses keys in the app in front |
+| "Click Save" · "Menu File > Save As" | Presses a button or menu item with that name |
+| "Type hello there" | Types those words where the cursor is |
+| "Move the mouse to the top right corner" | Moves only the pointer |
+
+**With your AI.** For everything else riftdrive asks the model you chose:
+- "Open TextEdit and write a short note about lighthouses." Then: "Now make it shorter."
+- "Find when the library opens tomorrow and write it in a note."
+- "Remember that I like short replies." This one is saved on your Mac without asking the model.
+
+The first list is covered by offline tests. The examples with AI show how to ask, not results we promise.
+
+## How a task runs
+1. **It hears or reads your request.** macOS turns speech into text on your Mac.
+2. **A simple command runs at once.** Anything else goes to your AI as text, with the conversation and the text of the window in front.
+3. **The AI answers with steps,** eight at most. In *Ask Before Each Step* you approve them one by one; in *Go* they run.
+4. **riftdrive clicks and types.** A marker shows where. If you move the mouse during a click, it lets go.
+5. **It looks again** and goes on until the task is done, blocked or stopped. If the screen does not show the result, it should say so instead of claiming it is done.
 
 ## Your AI account
 riftdrive has no AI model of its own and comes with no account or key. Set up **one** of these:
@@ -55,7 +111,7 @@ riftdrive has no AI model of its own and comes with no account or key. Set up **
 1. Open the DMG, drag riftdrive to **Applications** and open it there.
 2. Read the notice, then follow **Set Up**: your AI model, microphone, mouse and keyboard.
 3. With no TV or other voices around, press **Talk** and say "Open TextEdit and write a short note about lighthouses".
-4. **Stop** in the bar, or Control-Shift-Command-Period from any app, ends a task. It cannot undo a step.
+4. **Stop** in the bar, or Control-Shift-Command-Period from any app, ends a task. It cannot undo a step. **Use these rather than your voice:** see [Known problems](#known-problems).
 
 Each step in detail: **[docs/INSTALL.md](docs/INSTALL.md)**. Modes, hearing, tasks: **[docs/USE.md](docs/USE.md)**.
 
@@ -64,16 +120,58 @@ Each step in detail: **[docs/INSTALL.md](docs/INSTALL.md)**. Modes, hearing, tas
 - **The AI company you choose receives text from you, and more than just your question:** the conversation, in your apps the text of the front window with its title and web address, and your saved memories. Words picked up by mistake go along too.
 - Sound and pictures stay on your Mac. Learning, and sending memories along, are on from the start; you can turn both off.
 
+| Goes to the AI you chose | Stays on your Mac |
+|---|---|
+| Your request, in full | Sound from the microphone |
+| The conversation, with older parts shortened | Pictures of your screen |
+| In your apps: text of the front window, its title and web address, and names of open apps | Text in password fields |
+| Saved memories and matching skills, unless you turn that off | Your API key, except to the company it belongs to |
+
+riftdrive also hides card-like numbers and common key formats in text from your screen. **It can miss some, and other private text can go along:** names, messages, balances, or a password in plain view.
+
 All of it, with limits: **[docs/DATA.md](docs/DATA.md)**.
 
 ## Known problems
-- **0.23.8 was tested offline only** before its release. The real-use tests named here were made with 0.23.7.
+- **0.23.8 was tested offline only** before its release. Since then one short typed task was recorded with it, see [above](#see-it-work). The other real-use tests named here were made with 0.23.7.
 - **Background speech:** in a simulation with 400 new phrases it obeyed 34 that were not meant for it, about 1 in 12. The version before obeyed 35. That is not a real room. In a real test of 0.23.7 in Chat Only with a TV on it answered twice without being asked. It is weakest right after you press Talk, before it knows how loud you are.
+- **Do not rely on your voice to stop it.** Saying "stop" ends the task but also turns the microphone off. "Stop the task" is not understood as Stop and goes to the AI instead. Use the Stop button or the shortcut.
+- **Other voice assistants:** if ChatGPT or another assistant is listening too, riftdrive can take words meant for it.
+- It can often show "not sure that was for me" while people talk nearby.
 - **Slow:** a simple web task took about 36 seconds.
 - It can ask again after a yes, or leave a related tab open.
 - Searching in Apple Maps can fail, mostly when an open place card hides the search field.
+- Without *Watch*, the bar and replies stay dark, also on a light page. *Text Color* in the menu changes that.
 
-What was tested: [docs/releases/0.23.8.md](docs/releases/0.23.8.md).
+## What was tested
+| Test | Result |
+|---|---|
+| Offline, on a pretend Mac | 2,904 checks passed |
+| 330 known background phrases, simulated | 28 obeyed, limit 36 |
+| **400 new background phrases, simulated** | **Failed:** 34 obeyed, limit 31 |
+| 200 new requests, simulated | 19 missed |
+| Real use of 0.23.8 in Go, typed, one person | One short task worked, in about 8 seconds |
+| Real use of 0.23.7 in Go, TV on, one person | One web task worked, in about 36 seconds |
+| Real use of 0.23.7 in Chat Only, TV on | Answered twice without being asked |
+| Real API keys, long tasks, Maps search | Not tested on a real Mac |
+
+Details: [docs/releases/0.23.8.md](docs/releases/0.23.8.md).
+
+## Questions
+**Does it cost anything?** riftdrive is free. Your AI company may charge you, and an API key is charged for every request.
+
+**Does it work without internet?** The commands without AI work, except websites. Chat and bigger tasks need your AI. Talk needs a one-time download from Apple first.
+
+**Is there a version for Intel Macs, Windows or Linux?** No. It needs Apple silicon and macOS 26 or later.
+
+**Which languages?** Talk understands US English.
+
+**Can it see my passwords?** It leaves out password fields and is set to refuse several password apps. A password shown as plain text can still be read and sent.
+
+**How do I update or remove it?** *Check for Updates* opens the page of a newer version. Removing it: [docs/INSTALL.md](docs/INSTALL.md#update-and-remove).
+
+**Is it made by Anthropic, OpenAI, xAI or Apple?** No, and none of them has approved it. Whether your AI company allows its plan in an app like this is up to that company.
+
+**How can I help?** Try it with harmless files and [tell us what went wrong](https://github.com/ivanontech/riftdrive/issues/new/choose). Leave out private text, keys and full logs. Security problems go [here](SECURITY.md) instead.
 
 ## Use at your own risk
 riftdrive clicks and types on your Mac for you. It makes mistakes, and it can take a risky step without asking.
