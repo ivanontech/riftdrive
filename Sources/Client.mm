@@ -7,14 +7,28 @@
 #endif
 static NSString *const checkUsage=@"riftdrive cannot see your remaining usage or whether paid extra usage is on. Check /usage in Claude Code.";
 @implementation SubscriptionClient {
-    std::shared_ptr<Child> active;
+    std::shared_ptr<Child> active,idle;NSString *idleKey;BOOL idleReady;   // idle: started ahead of time, has been given nothing
     NSUInteger generation; NSString *selected,*manual; BOOL signedIn; double checkedAt;
 }
 + (BOOL)isSlow:(double)elapsed {return slow(elapsed);}
 - (BOOL)connected {return selected && signedIn;}
 - (BOOL)busy {return active!=nullptr;}
 // STOP: ends the running child. The connection survives; every send checks it again.
-- (void)cancel {++generation;if(active)active->stop();active.reset();}
+- (void)cancel {++generation;if(active)active->stop();active.reset();[self dropIdle];}
+- (void)dropIdle {auto w=idle;idle.reset();idleKey=nil;idleReady=NO;if(w)dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0),^{w->drop();});}
+static NSString *warmKey(NSString *path,NSString *system,NSString *model){return [@[path,model?:@"",system] componentsJoinedByString:@"\n"];}
+static constexpr double idleFor=300;
+- (void)prepare:(NSString *)system model:(NSString *)model {
+    if(!self.connected || active || clockSeconds()-checkedAt>300)return;   // when the sign-in is due for a check, that goes first
+    NSString *path=selected,*key=warmKey(path,system,model);if(idle && [idleKey isEqual:key])return;
+    [self dropIdle];auto w=std::make_shared<Child>();idle=w;idleKey=key;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0),^{@autoreleasepool{
+        bool ok=w->prepare(path,waitingArguments(system,model));
+        dispatch_async(dispatch_get_main_queue(),^{if(self->idle!=w)return;if(ok)self->idleReady=YES;else [self dropIdle];});
+    }});
+    __weak SubscriptionClient *me=self;std::weak_ptr<Child> then=w;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(idleFor*NSEC_PER_SEC)),dispatch_get_main_queue(),^{SubscriptionClient *s=me;auto x=then.lock();if(s && x && s->idle==x)[s dropIdle];});
+}
 // Forgets the client here. It does not sign out of Claude Code.
 - (void)disconnect {[self cancel];selected=nil;manual=nil;signedIn=NO;}
 - (void)connect:(NSString *)choice signIn:(BOOL)signIn completion:(void (^)(ConnectState,NSString *))completion {
@@ -48,7 +62,10 @@ static NSString *const checkUsage=@"riftdrive cannot see your remaining usage or
     if(active || !data.length || data.length>maxPrompt || [prompt hasPrefix:@"/"]){completion(nil,@"Busy, or the request was too long. Nothing was sent.",NO);return;}
     if(!self.connected){completion(nil,@"Not connected. Press Connect.",NO);return;}
     _lastUsage=nil;NSString *expected=selected,*choice=manual;
-    auto op=std::make_shared<Child>(); active=op;NSUInteger stamp=++generation;
+    // The one that is waiting is used only for exactly the same client, system text and model.
+    bool warm=clockSeconds()-checkedAt<=300 && idle && idleReady && [idleKey isEqual:warmKey(selected,system,model)] && idle->waiting();
+    std::shared_ptr<Child> ready=warm?idle:nullptr;if(warm){idle.reset();idleKey=nil;idleReady=NO;}else [self dropIdle];
+    auto op=warm?ready:std::make_shared<Child>(); active=op;NSUInteger stamp=++generation;
     bool recheck=clockSeconds()-checkedAt>300;   // a task makes many requests; plan and login are rechecked every five minutes
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{@autoreleasepool{
         NSString *why=nil,*text=nil,*named=nil;bool sent=false,lost=false,login=false,checked=!recheck;NSString *seen=nil;NSDictionary *spent=nil;
@@ -65,7 +82,7 @@ static NSString *const checkUsage=@"riftdrive cannot see your remaining usage or
             else checked=true;
         }
         if(path && checked && !op->stopped){
-            int code=-1;NSData *response=op->run(path,arguments(false,system,model),data,120,&why,&sent,&code);
+            int code=-1;NSData *response=warm?resultLine(op->use(message(data),120,&why,&sent,&code)):op->run(path,arguments(false,system,model),data,120,&why,&sent,&code);
             if(response){NSDictionary *d=object(response);if(code!=0 || !answerText(d)){seen=trace(d,code);login=needsLogin(d);if(notTaken(d))sent=false;}named=modelNames(d);if(d){NSMutableDictionary *u=[NSMutableDictionary dictionary];for(NSString *k in @[@"usage",@"total_cost_usd"])if(d[k])u[k]=d[k];if(named)u[@"model"]=named;spent=u;}text=code==0?answerText(d):nil;why=text?nil:refusal(d)?:[NSString stringWithFormat:@"Claude Code ended without an answer or a known reason (code %d). That does not mean a limit was reached.",code];}
         }
         dispatch_async(dispatch_get_main_queue(),^{

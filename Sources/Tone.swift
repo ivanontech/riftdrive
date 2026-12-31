@@ -10,12 +10,6 @@ enum Tone: Int { case dark, light
     var plate: NSColor { self == .dark ? NSColor(srgbRed: 0.07, green: 0.08, blue: 0.10, alpha: 1) : NSColor(srgbRed: 0.97, green: 0.975, blue: 0.985, alpha: 1) }
     var edge: NSColor { self == .dark ? NSColor(white: 1, alpha: 0.14) : NSColor(white: 0, alpha: 0.16) }
     static let cover: CGFloat = 0.88
-    /// The tint on glass. White words need more of it: with half, the real panel on a white page gave them only 6.7 to 1 and the model's name 4.2 to 1.
-    /// tests/Glass.swift measures the real panel on five backgrounds: words at least 7 to 1, the model's name and links at least 4.5 to 1.
-    var onGlass: CGFloat { self == .dark ? 0.7 : 0.5 }
-    /// What macOS itself is set to. Read from the setting, because riftdrive's own windows may look different. Only good enough for a reply on glass,
-    /// which stays readable when the page behind it is the other way round.
-    static var mac: Tone { UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark" ? .dark : .light }
     /// When nothing says what is behind. White with a dark edge is what subtitles use, because it can be read on nearly everything.
     static let unknown = Tone.dark
     /// Where the owner's choice is saved. A new name in 0.23.8: up to 0.23.5 Automatic followed macOS and could show black words on a dark page, so a

@@ -336,7 +336,28 @@ struct Turns {
 
     /// Whole phrase only. Checked before every other rule, with or without the name.
     static func isStop(_ text:String) -> Bool {
-        var said = words(text).joined(separator:" ")
+        let w=words(text); return exactStop(w) || exactStop(bare(w))
+    }
+    /// "Okay, stop the task", "no no, please stop the task now", "can you stop the task": the words around it do not change what is meant.
+    /// Whole phrases still, and short ones: "don't stop", "stop the timer" and a sentence with "stop" in it are left alone.
+    private static func bare(_ said:[String]) -> [String] {
+        guard said.count<=10 else { return said }; var w=said[...]
+        let front:Set<String>=["ok","okay","no","wait","hey","hold","on","oh","um","uh","so","and","now","just","please","alright","bro","dude","man"], back:Set<String>=["please","now","bro","dude","man","okay","ok","immediately","already","thanks"]
+        while w.count>1, let f=w.first, front.contains(f) { w=w.dropFirst() }
+        for c in Turns.called.map(words) where w.count>c.count && w.starts(with:c) { w=w.dropFirst(c.count); break }
+        for lead in [["can","you"],["could","you"],["will","you"],["would","you"],["i","want","you","to"]] where w.count>lead.count && w.starts(with:lead) { w=w.dropFirst(lead.count); break }
+        while w.count>1, let f=w.first, ["please","just"].contains(f) { w=w.dropFirst() }
+        while w.count>1, let l=w.last, back.contains(l) { w=w.dropLast() }
+        while w.count>1, w.last=="stop", w.first=="stop" { w=w.dropLast() }     // "stop the task, stop"
+        return Array(w)
+    }
+    /// Not one of the phrases that stop, but close. Counts as a stop only while riftdrive waits for a yes: holding a step back is always safe.
+    static func nearStop(_ text:String) -> Bool {
+        let w=words(text), s=w.joined(separator:" "); guard w.count<=12, answer(w)==nil, !s.contains("don t stop"), !s.contains("do not stop"), !s.contains("never stop") else { return false }
+        return s.range(of:#"\b(stop|cancel|end|quit|abort)( \w+)? (task|it|that|this|doing|working)\b|^(\w+ )?stop( \w+)?$|\b(please|just|no) stop$"#,options:.regularExpression) != nil
+    }
+    private static func exactStop(_ w:[String]) -> Bool {
+        var said = w.joined(separator:" ")
         for lead in ["hey ","ok ","okay "] {
             if Turns.called.contains(where: { said.hasPrefix(lead+$0+" ") }) {
                 said = String(said.dropFirst(lead.count)); break
@@ -400,6 +421,17 @@ enum Pace {
     }
     /// The owner's usual loudness. One loud sentence must not turn their normal voice into background.
     static func level(_ old:Double?, _ new:Double) -> Double { old.map { $0 + (new - $0) * (new > $0 ? 0.15 : 0.4) } ?? new }
+}
+
+/// The words of the phrase being said, before the quieter ones are taken out. A quiet "stop the task" next to a louder video used to wait until
+/// speech recognition ended the phrase by itself, which can take seconds.
+struct StopEar {
+    static let steady = 0.4      // s without a change, so "stop the timer" can finish
+    private var said = "", since = 0.0
+    mutating func heard(_ text:String,at t:Double) { if text != said { said=text; since=t } }
+    mutating func clear() { said=""; since=0 }
+    /// The phrase, once it is steady and a stop. Given once.
+    mutating func due(at t:Double) -> String? { guard !said.isEmpty, t-since > Self.steady, Turns.isStop(said) else { return nil }; defer { clear() }; return said }
 }
 
 /// Tells the owner from quieter speech, such as a video, by how loud each word was. Loudness only: it does not know who speaks.

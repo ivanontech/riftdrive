@@ -22,6 +22,7 @@ One task can take many requests.
 | What you ask, with your corrections | In full |
 | This conversation, older parts shortened | About 48,000 characters |
 | The end of the conversation before, if it was with the same AI model within a day | About 12,000 characters |
+| Up to eight lines from older conversations with the same AI model, when words match your request. After *New Task* only when you ask about one, such as "last time". Off with *Memory > Send Along With Requests* | About 4,000 characters |
 | A list of your tasks and how far each one got | The last six, and up to six older ones that are still open |
 | In your apps: text and controls of the front window, its title and web address, and the names of open apps | About 24,000 characters, and 20 app names |
 | Text from earlier screens of the same task | About 14,000 characters, from up to six pages |
@@ -37,6 +38,9 @@ One task can take many requests.
 **Not sent:** sound and pictures. macOS turns both into text on your Mac.
 
 What the AI company does with the text, and how long it keeps it, is up to its own terms and your settings there.
+
+## The menu and the menu bar
+Only when you ask about riftdrive's own menu, its lines go to the AI you chose, without the names of tasks and routines, your account or your own server. For a task that needs the menu bar, the names of the icons there and of the apps they belong to go along, and the text of a menu or panel opened from one. Password apps and System Settings are left out, but a menu can still show private text.
 
 ## Memories and learning
 Saved memories and matching skills go to the AI company **from the start, without a question**. To keep them on your Mac, turn off *Send Along With Requests* under *Memory*. Each AI model has its own switch. It does not take back what was already sent.

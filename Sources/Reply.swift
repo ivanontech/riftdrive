@@ -35,24 +35,13 @@ enum Fade {
     var tone = Tone.dark { didSet { if tone != oldValue { recolor() } } }
     /// 0: a panel only where the background needs it. 1: never. 2: always.
     static let backs = ["Panel Only Where Needed", "Never a Panel (Hard to Read on Busy Pages)", "Always a Panel"]
-    private(set) var bare = false, glass = false
-    private let pane = NSGlassEffectView()
-    private var spread = NSRect.zero
+    private(set) var bare = false
     private var edged = false
     /// `edge`: a soft edge around the letters, for a background that is uneven or not known. A plain one needs none.
-    /// `glass`: macOS draws the panel from what is behind it, so its shade follows the page. The app itself sees nothing of the page and needs no permission.
-    func paint(_ t: Tone, bare b: Bool, edge e: Bool = false, glass g: Bool) {
-        if g != glass {
-            glass = g; plate.onGlass = g
-            if g { plate.removeFromSuperview(); pane.contentView = plate; root.addSubview(pane) } else { pane.contentView = nil; pane.removeFromSuperview(); root.addSubview(plate) }
-            place(spread)
-        }
-        paint(t, bare: b, edge: e)
-    }
-    private func place(_ r: NSRect) { spread = r; if glass { pane.frame = r; plate.frame = pane.bounds } else { plate.frame = r } }
-    /// Glass is for the automatic panel. Not when macOS is set to more contrast or less transparency, and not when no panel is wanted.
-    static func glassy(_ want: Int, bare: Bool, solid: Bool) -> Bool { want == 0 && !bare && !solid }
-    func paint(_ t: Tone, bare b: Bool, edge e: Bool = false) { if b != bare || e != edged { bare = b; edged = e; tone = t; recolor() } else { tone = t } }
+    /// Automatic: black words on solid white, whatever the page looks like. It used to guess from the page or from macOS, and a wrong guess gave dark words on a dark page.
+    func paper() { paint(.light, bare: false); plate.paper = true }
+    static func papers(tone: Int, back: Int) -> Bool { tone == 0 && back != 1 }
+    func paint(_ t: Tone, bare b: Bool, edge e: Bool = false) { plate.paper = false; if b != bare || e != edged { bare = b; edged = e; tone = t; recolor() } else { tone = t } }
     /// Which one to use. `plain`: what is behind the reply, if a picture the owner already shares shows it.
     static func choose(_ want: Int, plain: Tone?, usual: Tone, solid: Bool) -> (tone: Tone, bare: Bool) {
         if solid || want == 2 { return (usual, false) }            // macOS is set to more contrast or less transparency
@@ -80,7 +69,7 @@ enum Fade {
         for b in [more] + sources { b.isBordered = false; b.font = .systemFont(ofSize: 13, weight: .medium); b.lineBreakMode = .byTruncatingMiddle; b.target = self }
         more.action = #selector(morePressed); for b in sources { b.action = #selector(sourcePressed(_:)) }
         for v in [scroll, who, cross, more] + sources as [NSView] { plate.addSubview(v) }
-        pane.cornerRadius = 16; pane.style = .regular; root.addSubview(plate); recolor()
+        root.addSubview(plate); recolor()
     }
     /// Lays out the words and returns the size needed. `by` is the model named by the provider, or empty.
     @discardableResult func fill(_ whole: String, by: String, long: Bool = true) -> NSSize {
@@ -112,7 +101,7 @@ enum Fade {
         if !more.isHidden { let w: CGFloat = 48; right -= w; more.frame = NSRect(x: right, y: 18 + tall, width: w, height: 20); right -= 8 }
         let footer = !by.isEmpty || !more.isHidden || !parts.links.isEmpty
         let size = NSSize(width: Self.width, height: tall + (footer ? 58 : 36) + (two ? 24 : 0))
-        place(NSRect(x: 4, y: 4, width: size.width - 8, height: size.height - 8))
+        plate.frame = NSRect(x: 4, y: 4, width: size.width - 8, height: size.height - 8)
         scroll.frame = NSRect(x: 18, y: 14, width: wide + 6, height: tall); who.frame = NSRect(x: 18, y: 20 + tall, width: max(40, min(wide, right - 18)), height: 17); cross.frame = NSRect(x: plate.frame.width - 38, y: 8, width: 30, height: 28)
         words.scrollToBeginningOfDocument(nil); return size
     }

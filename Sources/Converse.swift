@@ -90,7 +90,7 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
     var outcome="" { didSet { if outcome != oldValue, !outcome.isEmpty { Diary.note("state",outcome,bad:["Not sure","Microphone not","Voice needs"].contains { outcome.hasPrefix($0) }) } } }
     var tickAt=0.0, facts=""
     var voice="", entryVoice=false, filledAt=0.0, latency=Latency(), handsFree=true, model="", lastSay="", connecting=false, modeChosen=false, hint="", hintAt = -100.0, shownAt=0.0, shownText="", replying=false, stoppedAt = -100.0
-    var finals=[Voices.Word](), drafts=[Voices.Word](), mineLevel:Double?, spokeAt:Double?, heardFrom:Double?, typedAt:Double?, nearby=Crowd(), crowd=0, blurred=false, renewing=false, renewed=false, renewals=[Double](), cardNote=""
+    var finals=[Voices.Word](), drafts=[Voices.Word](), mineLevel:Double?, spokeAt:Double?, heardFrom:Double?, typedAt:Double?, nearby=Crowd(), crowd=0, blurred=false, ear=StopEar(), stopBy="Stop button, shortcut or menu", renewing=false, renewed=false, renewals=[Double](), cardNote=""
     var ownerLevel:Double? { learned.db }
     var loudness=[Voices.Level](), cut=0, learned=OwnLevel()   // of this listening session only; no sound is kept
     let gpt=OpenAIClient()
@@ -159,7 +159,7 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
         agent.licensed={ true }   // no product license is needed
         wireAgent()
         face.around={ [weak self] in self?.around() ?? ([],[],[]) }
-        NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(cancel),name:NSWorkspace.willSleepNotification,object:nil)
+        NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(slept),name:NSWorkspace.willSleepNotification,object:nil)
         screen.onChange={ [weak self] in self?.screenChanged() }
         menu.setup={ [weak self] in self?.setup.show(.list) }; menu.install(); if let bar=NSApp.mainMenu { dive.attach(to:bar,at:1) }
         LocalQueue.seal({ Vault.shared.seal($0,"queue.bin") },openWith:{ Vault.shared.open($0,"queue.bin") })
@@ -246,15 +246,22 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
         guard phase == .idle, !quitting, now>=settleUntil else { return }   // Stop must not turn into Talk under a click
         talk()
     }
+    /// Claude Code takes a moment to start, so it is started before the next request. It gets nothing until then.
+    func warmUp() {
+        guard brain == .claude, planOK, !quitting, client.connected else { return }
+        client.prepare(agent.mode == .chat ? Ask.chat : agent.mode == .ask ? Ask.control : Ask.go,model:model.isEmpty ? nil : model)
+    }
     @objc func cancel() {
         renewing=false
-        if isLive { Diary.note("stop","pressed, spoken or sleep"); history.add(.stop,.stopped,"Stop pressed, spoken, or Mac going to sleep"); outcome="Stopped" }
+        let by=stopBy; stopBy="Stop button, shortcut or menu"
+        if isLive { Diary.note("stop",by); history.add(.stop,.stopped,"Stop pressed, spoken, or Mac going to sleep"); outcome="Stopped" }
         reset(); halt("")
     }
+    @objc func slept() { stopBy="Mac going to sleep"; cancel() }
     /// Said, not pressed. Ends the work exactly like the button, but the microphone stays on unless the words were about the microphone.
     func spokenStop(_ text:String) {
         clearHeard()
-        guard !Turns.mutes(text) else { cancel(); return }
+        guard !Turns.mutes(text) else { stopBy="spoken: work and microphone"; cancel(); return }
         let on=agent.busy || remoteBusy || screen.busy || agent.card != nil || planCard || backCard
         if on { Diary.note("stop","spoken: work ended, microphone stays on"); history.add(.stop,.stopped,"Stop spoken. The microphone stayed on"); outcome="Stopped"; stoppedAt=now }
         reset()
@@ -468,14 +475,14 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
         if face.tone != was { Diary.note("look","\(face.tone), "+(want>0 ? "chosen in the menu" : bright.map { "Watch shows \(Int($0*100))% bright behind the bar" } ?? "what is behind is not known")) }
         // The other windows and the menus look like the bar. Before, they followed macOS and stayed white beside a dark bar.
         if NSApp.appearance?.name != face.tone.look?.name { NSApp.appearance=face.tone.look }
-        guard face.bubble.shown else { if want>0 { face.bubble.tone=face.tone }; return }
+        if ReplyPanel.papers(tone:want,back:back) { face.bubble.paper(); return }
+        guard face.bubble.shown else { face.bubble.paint(face.tone,bare:false); return }
         // Measured in a band around the reply, because riftdrive's own words must not count.
         let ring=[NSRect(x:box.minX,y:box.maxY,width:box.width,height:22),NSRect(x:box.minX,y:box.minY-22,width:box.width,height:22)]
         var plain:Tone?; if let shot, let area=shot.area { let all=ring.map { Tone.plain(shot.image,area:area,behind:flat($0)) }; if let a=all[0], a==all[1], !around().busy.contains(where:{ $0.intersects(box) }) { plain=a } }
         if want>0, let p=plain, p != face.tone { plain=nil }       // the owner chose the other color: it needs a panel here
         let there=want>0 ? nil : seen(box), r=ReplyPanel.choose(back,plain:plain,usual:Tone.decide(want,seen:there,now:face.bubble.tone),solid:solid)
-        let glass=ReplyPanel.glassy(back,bare:r.bare,solid:solid)
-        face.bubble.paint(glass && want==0 && there==nil ? Tone.mac : r.tone,bare:r.bare,edge:plain==nil,glass:glass)
+        face.bubble.paint(r.tone,bare:r.bare,edge:plain==nil)
     }
     /// "Open WhatsApp" said as a correction: that part needs no assistant.
     func quick(_ q:String) -> Step? {
@@ -537,6 +544,7 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
         }
         agent.say={ [weak self] in self?.lastSay=$0; if !$0.isEmpty { self?.lastReply=$0; self?.lastReplyAt=self?.now ?? 0 }; self?.show($0,by:self?.modelUsed ?? "",long:Brief.wantsLong(self?.agent.asked ?? ""),reply:true) }
         agent.needsSetup={ [weak self] in self?.setup.show(.act) }
+        agent.ownMenu={ [weak self] in self?.dive.listed() ?? [] }; agent.useOwn={ [weak self] in self?.dive.use($0) ?? .stopped }
         agent.releaseKeyboard={ [weak self] in self?.face.letGo() }
         agent.picture={ [weak self] in self?.screen.snapshot().map { ($0.image,$0.area,$0.owner) } }
         agent.log={ [weak self] in
@@ -591,7 +599,7 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
                         if let t=self.client.lastTrace { Diary.note("connect","Claude Code failed: \(t)",bad:true) }
                         if !self.client.connected { self.planOK=false; self.claude=ClaudeFacts(state:self.client.needsSignIn ? .signedOut : .blocked,message:issue ?? "Connect again."); self.setup.changed() }
                     }
-                    done(text,issue,sent)
+                    done(text,issue,sent); self?.warmUp()
                 }
             }
         }
@@ -739,7 +747,7 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
             handsFree.toggle(); UserDefaults.standard.set(handsFree,forKey:"handsFree"); show(handsFree ? "Hands-free is on. After you press Talk, just say what you want. Quieter speech and talk that does not sound like a request is ignored, but a loud TV or another person can still be mistaken for you."+" A headset or closer microphone helps most." : "Hands-free is off. Spoken words wait for you to press Send.")
         },read:{ [unowned self] in readPressed() },showMovie:{ [unowned self] in
             if let f=screen.file { NSWorkspace.shared.activateFileViewerSelecting([f]) }
-        },history:{ [unowned self] in historyWindow.show() },memory:{ [unowned self] in mindWindow.show(.tasks) },mind:{ [unowned self] in mindWindow.show(.memories) },newTask:{ [unowned self] in book.leave(); agent.forget(); outcome=""; show("New task. Nothing from earlier tasks is used."); face.write(focus:true) },keepTasks:{ [unowned self] in
+        },history:{ [unowned self] in historyWindow.show() },memory:{ [unowned self] in mindWindow.show(.tasks) },mind:{ [unowned self] in mindWindow.show(.memories) },newTask:{ [unowned self] in book.leave(); agent.forget(); outcome=""; show("New task. Nothing from earlier tasks is used, unless you ask about one, such as “last time”."); face.write(focus:true) },keepTasks:{ [unowned self] in
             let on = !book.kept; if queue.keep(on)==nil { UserDefaults.standard.set(on,forKey:"queue.keep") }   // unsent questions follow the same choice
             show(book.keep(on) ?? (on ? "Tasks are now kept after quitting, encrypted on this Mac." : "Tasks are forgotten when riftdrive quits."))
         },forgetTask:{ [unowned self] in if let id=book.current { book.delete(id); agent.forget(); show("This task was forgotten.") } },forgetAll:{ [unowned self] in
@@ -910,7 +918,7 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
             watch=NotificationCenter.default.addObserver(forName:.AVAudioEngineConfigurationChange,object:e,queue:.main) { [weak self] _ in
                 Task { @MainActor in if let self, self.id==token { self.halt("Audio route changed · stopped") } }
             }
-            loudness=[]; finals=[]; drafts=[]; crowd=0; nearby=Crowd(); if !renewed { learned=OwnLevel(); turns.talk(at:now,for:Turns.followUp) }; renewed=false; lastBuffer=now; phase = .listening
+            loudness=[]; finals=[]; drafts=[]; crowd=0; nearby=Crowd(); if !renewed { learned=OwnLevel(); turns.talk(at:now,for:Turns.followUp) }; renewed=false; lastBuffer=now; phase = .listening; warmUp()
             voice=handsFree ? "Listening · just talk" : "Listening · start with “riftdrive”"; history.add(.permission,.done,"Microphone on · \(route)")
         } catch { if id==token { halt("Audio setup error \((error as NSError).code) · stopped") } }
     }
@@ -943,7 +951,7 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
         let text=words.map(\.text).joined(separator:" ")
         if final && Turns.isStop(text) { spokenStop(text); return }
         hearLevels()
-        if final { finals += words; drafts=[]; nearby.heard(words.count,at:now) } else { drafts=words }
+        if final { finals += words; drafts=[]; nearby.heard(words.count,at:now); ear.clear() } else { drafts=words; ear.heard(text,at:now) }
         let before=finalWords+"|"+draft, all=finals+drafts, v=handsFree ? Voices.mine(all,loudness,owner:learned.hint) : (keep:[Bool](repeating:true,count:all.count),level:nil,blur:false)
         spokeAt=startOf(zip(all,v.keep).filter { $0.1 }.map { $0.0 })
         finalWords=Voices.text(all[..<finals.count],v.keep[..<finals.count]); draft=Voices.text(all[finals.count...],v.keep[finals.count...]); mineLevel=v.level; blurred=v.blur; cut=v.keep[..<finals.count].filter { !$0 }.count
@@ -970,7 +978,7 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
         if words.contains(where:{ $0.from<0 }) { return feed.since }
         return words.map(\.from).min().flatMap { feed.heardAt($0) } ?? feed.since
     }
-    func clearHeard() { spokeAt=nil; blurred=false; finals=[]; drafts=[]; finalWords=""; draft=""; cut=0 }
+    func clearHeard() { ear.clear(); spokeAt=nil; blurred=false; finals=[]; drafts=[]; finalWords=""; draft=""; cut=0 }
     func finishPhrase() {
         guard phase == .listening, !flushing, let a=analyzer else {return}
         let token=id; flushing=true; deadline=now+6; lastChange=now
@@ -1006,6 +1014,8 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
         // Another voice is about as loud. A mixed sentence must not be acted on, unless it was addressed by name.
         let mixed=blurred; blurred=false
         if mixed, case .ask=verdict, text.range(of:Turns.name,options:.regularExpression)==nil, !turns.through(text,busy:agent.busy,warm:warm,about:about,repeated:repeated) { turns.doubt(text,at:now); verdict = .unsure(text) }
+        // A question is on screen and this sounds like stop: end it there. Never a yes, and nothing is sent.
+        if verdict != .stop, agent.card != nil || planCard || backCard, Turns.nearStop(text) { Diary.note("stop","close to a stop phrase while a question was on screen"); verdict = .stop }
         do { let kind:String; switch verdict { case .stop: kind="stop"; case .ignore: kind="ignored"; case .summoned: kind="name only"; case .unsure: kind="unsure"; case .ask: kind="taken"; case .more: kind="unfinished, waiting" }
             let w=Turns.words(text)   // numbers only, never the words
             Diary.note("voice","\(kind), level "+(loud.map { String(format:"%+.0f dB",$0) } ?? "not learned yet")+", shape \(Turns.shape(w,busy:agent.busy)), \(w.count) words"+(windowOpen ? ", no name needed" : "")+(stricter && nearby.on(at:now) ? ", others talking" : "")+(mixed ? ", mixed with other talk" : "")+(agent.card != nil || planCard || backCard ? ", question on screen" : "")+(turns.why.isEmpty || kind=="taken" ? "" : ", because: "+turns.why)+(kind=="unsure" && !mixed && !turns.prompts ? ", not asked" : ""),bad:kind=="unsure") }
@@ -1133,6 +1143,7 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
             else if flushing && now>deadline { useDraft(); if phase == .listening { renew("finishing a phrase took over 6 s") } }
             // A short steady "stop" counts before the phrase is final. The wait lets "stop the timer" finish.
             else if !draft.isEmpty && now-lastChange>0.4 && Turns.isStop(finalWords+" "+draft) { spokenStop(finalWords+" "+draft); finishPhrase() }   // finished, so the next words do not join "stop"
+            else if let s=ear.due(at:now) { spokenStop(s); finishPhrase() }
             else {
                 switch Pace.next(draft:!draft.isEmpty,words:!finalWords.isEmpty,flushing:flushing,quiet:now-lastChange,finished:finishedAt.map { now-$0 },
                                  unfinished:{ handsFree && Turns.dangling(finalWords+" "+draft) },

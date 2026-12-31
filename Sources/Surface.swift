@@ -166,8 +166,8 @@ private let accent = NSColor(srgbRed: 0.24, green: 0.56, blue: 1, alpha: 1), sol
     var tone = Tone.dark { didSet { if tone != oldValue { paint() } } }
     /// Nothing drawn behind the words.
     var bare = false { didSet { if bare != oldValue { paint() } } }
-    /// Lies in macOS's glass and only tints it.
-    var onGlass = false { didSet { if onGlass != oldValue { paint() } } }
+    /// White paper with a dark rim: nothing shines through, so the words are the same on every page.
+    var paper = false { didSet { if paper != oldValue { paint() } } }
     private let dim: Float
     init(radius: CGFloat, shadow: Float = 0.2) {
         dim = shadow; super.init(frame: .zero); wantsLayer = true
@@ -176,8 +176,9 @@ private let accent = NSColor(srgbRed: 0.24, green: 0.56, blue: 1, alpha: 1), sol
     }
     private func paint() {
         let solid = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency || NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
-        layer?.backgroundColor = bare ? NSColor.clear.cgColor : tone.plate.withAlphaComponent(solid ? 1 : onGlass ? tone.onGlass : Tone.cover).cgColor; layer?.borderColor = bare ? NSColor.clear.cgColor : tone.edge.cgColor
-        layer?.shadowOpacity = bare || onGlass ? 0 : dim
+        layer?.backgroundColor = bare ? NSColor.clear.cgColor : paper ? NSColor.white.cgColor : tone.plate.withAlphaComponent(solid ? 1 : Tone.cover).cgColor
+        layer?.borderColor = bare ? NSColor.clear.cgColor : paper ? NSColor(white: 0, alpha: 0.55).cgColor : tone.edge.cgColor
+        layer?.shadowOpacity = bare ? 0 : dim
     }
     required init?(coder: NSCoder) { nil }
 }

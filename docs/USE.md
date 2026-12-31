@@ -9,7 +9,9 @@
 
 Your own choice is kept, also after a restart or an update. The first task may still ask once whether the model may read the apps you use.
 
-**Light or dark.** The bar and the other windows are dark, unless *Watch* is on and shows a light background. Replies are see-through: macOS mixes their shade from the page behind, and riftdrive itself sees nothing of it. Their words follow the light or dark setting of macOS, or the page while Watch is on. *Text Color* in the menu sets one look for good.
+**Light or dark.** With *Text Color* on Automatic, replies are black on solid white, on every page. The bar and the other windows are dark, unless *Watch* is on and shows a light background.
+
+**The menu and the menu bar.** Ask about riftdrive's own menu, for example "why is that line gray?" or "make your reply text larger". It can use most lines for you. What it may do or read, watching, recording, tasks, deleting, sign-ins and quitting stay your own click. For icons of other apps in the menu bar, ask for them, such as "click the Wi-Fi icon in the menu bar". That needs *Read Any App During Tasks* and access to the whole Mac.
 
 **Hearing.** After Talk, just speak. Make the first request with no TV or other voices around, because riftdrive learns from it how loud you are. When it is not sure, it says so and does nothing; answer "yes" or say it again. For an ordinary sentence it asks at most once a minute. While ChatGPT, Codex, Skydive or Claude is in front, it lets ordinary sentences pass: say "riftdrive" first, or say it twice. Words it takes by mistake go to your model, in Chat Only too.
 

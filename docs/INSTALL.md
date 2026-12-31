@@ -3,8 +3,8 @@
 About ten minutes. You need a Mac with Apple silicon and macOS 26 or later.
 
 ## 1. Install
-1. Download the file ending in `.dmg` from the [0.23.9 test 1 page](https://github.com/ivanontech/riftdrive/releases/tag/v0.23.9-test1).
-2. Optional check: in Terminal, run `shasum -a 256 ~/Downloads/riftdrive-0.23.9-TEST.dmg` and compare it with the number on the release page.
+1. Download the file ending in `.dmg` from the [0.23.9 test 2 page](https://github.com/ivanontech/riftdrive/releases/tag/v0.23.9-test2).
+2. Optional check: in Terminal, run `shasum -a 256 ~/Downloads/riftdrive-0.23.9-TEST2.dmg` and compare it with the number on the release page.
 3. Open the DMG, drag riftdrive to **Applications**, then eject the DMG.
 4. Open riftdrive from Applications. macOS asks once whether to open an app from the internet. **If macOS says that it is damaged or cannot be checked, stop.** Do not go around the warning; download it again from the releases page.
 
