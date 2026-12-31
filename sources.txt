@@ -50,3 +50,4 @@ Aids.swift
 RiftWave.swift
 Gate.swift
 Outside.swift
+VoiceMemory.swift

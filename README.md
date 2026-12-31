@@ -1,7 +1,6 @@
 # riftdrive
 
-> [!IMPORTANT]
-> **This is the `next` branch, for test builds.** They have had less real use than the version most people should take. That one is **[0.23.8](https://github.com/ivanontech/riftdrive/releases/tag/v0.23.8)**, described on the [main page](https://github.com/ivanontech/riftdrive). What is different here: [0.23.9 test 3](docs/releases/0.23.9-test3.md), [test 2](docs/releases/0.23.9-test2.md) and [test 1](docs/releases/0.23.9-test1.md). The rest of this page was written for 0.23.8.
+> **This is the `next` branch, for test builds.** They have had less real use than the version most people should take. That one is **[0.23.9](https://github.com/ivanontech/riftdrive/releases/latest)**, described on the [main page](https://github.com/ivanontech/riftdrive). What is different here: [0.23.10 test 1](docs/releases/0.23.10-test1.md), and [What's changed](CHANGELOG.md) for all versions. The rest of this page was written for 0.23.9.
 
 A voice-first assistant for the Mac. Press Talk, say what you want, and it works in your apps with the AI model you choose. It costs nothing and needs no riftdrive key. **You bring your own AI account.**
 
@@ -19,7 +18,7 @@ A voice-first assistant for the Mac. Press Talk, say what you want, and it works
 A typed request asks riftdrive to click the blank document and type "Hello from riftdrive!". From *Send* to *Done* takes about 8 seconds.
 
 - **Real recording, real speed,** nothing cut out. Only the menu bar and the empty lower part of the window are cropped. The request was typed before the recording starts, so you see only the end of it.
-- **riftdrive 0.23.8 in Go,** so it did not ask before clicking and typing. The model was Claude (`claude-opus-5-5`).
+- **riftdrive 0.23.8 in Go,** so it did not ask before clicking and typing. The model was Claude (`claude-opus-5-5`). Replies look different in 0.23.9: black words on white.
 - **One short, harmless task.** It does not show Talk, and it does not mean longer tasks work.
 
 <details><summary>The result as a still picture</summary>
@@ -29,7 +28,7 @@ A typed request asks riftdrive to click the blank document and type "Hello from 
 **On this page:** [Download](#download) · [Is it for you?](#is-it-for-you) · [Features](#features) · [Things to say](#things-to-say) · [How a task runs](#how-a-task-runs) · [Your AI account](#your-ai-account) · [Start](#start) · [Hands-free](#hands-free-leave-the-microphone-on) · [Privacy](#privacy-in-short) · [Known problems](#known-problems) · [Tests](#what-was-tested) · [Questions](#questions)
 
 ## Download
-**[Open the releases page](https://github.com/ivanontech/riftdrive/releases)** and take the file ending in `.dmg` from the newest version. "Source code" there is not the app. The app is signed by Warren Baum and checked by Apple.
+**[Open the page of the latest version](https://github.com/ivanontech/riftdrive/releases/latest)** (0.23.9) and take the file ending in `.dmg`. "Source code" there is not the app. The app is signed by Warren Baum and checked by Apple.
 
 You need a Mac with Apple silicon (M1 or newer), macOS 26 or later, and US English for Talk. You can type instead.
 
@@ -54,6 +53,7 @@ Real use so far is one person's Mac. "Offline" means tests with a pretend Mac an
 |---|---|---|---|
 | **Talk or type** | Press Talk and speak, or type. macOS turns speech into text on your Mac | All | Talk: real use with 0.23.7. It answered a TV twice. Typing: one real request with 0.23.8 |
 | **Works in your apps** | Reads the window in front, then clicks, types, scrolls and uses menus. The model can send up to eight steps at once; then it looks again | Ask, Go | One real web task with 0.23.7 and one short typing task with 0.23.8. Long tasks offline only |
+| **Menu bar** | Reads its own menu when you ask about it, and can click icons of other apps in the menu bar. Its modes, permissions, sharing, recording and deleting stay your own click | Ask, Go | Offline |
 | **Simple commands without AI** | "Open Notes", "Scroll down" or "Go to YouTube" run without asking a model | Ask, Go | Offline |
 | **Follow-ups** | "Now make it shorter" can point to an earlier request. Older parts of a long conversation are shortened | All | Offline |
 | **Task list** | Ask for something else meanwhile and it comes next. After a pause, say "continue the task" | Ask, Go | Offline |
@@ -114,7 +114,7 @@ riftdrive has no AI model of its own and comes with no account or key. Set up **
 1. Open the DMG, drag riftdrive to **Applications** and open it there.
 2. Read the notice, then follow **Set Up**: your AI model, microphone, mouse and keyboard.
 3. With no TV or other voices around, press **Talk** and say "Open TextEdit and write a short note about lighthouses".
-4. **Stop** in the bar, or Control-Shift-Command-Period from any app, ends a task. It cannot undo a step. **Use these rather than your voice:** see [Known problems](#known-problems).
+4. **Stop** in the bar, or Control-Shift-Command-Period from any app, ends a task. It cannot undo a step. Saying "stop the task" works too, but **the button and the shortcut are the sure way:** see [Known problems](#known-problems).
 
 Each step in detail: **[docs/INSTALL.md](docs/INSTALL.md)**. Modes, hearing, tasks: **[docs/USE.md](docs/USE.md)**.
 
@@ -123,9 +123,9 @@ Press **Talk** once and keep going. With *Hands-Free* on, you do not press Send,
 
 1. **Pick a quiet place,** with no TV, other people or other voice assistant. Under *Use This Mac*, choose **Chat Only** or **Ask Before Each Step**.
 2. Check that **Hands-Free** is ticked in the riftdrive menu. It is on from the start.
-3. Press **Talk**, say your request, then be quiet for a moment. It goes out by itself.
+3. Press **Talk**, say your request, then be quiet for a moment. It goes out by itself. If the bar says to start with "riftdrive", put the name first; it does not know yet how loud you are.
 4. Wait for the answer, then say the next one. **The microphone stays on.**
-5. To finish, press **Stop** in the bar, or Control-Shift-Command-Period. **Do not say "stop" if you want to keep talking:** in 0.23.8 that also turns the microphone off.
+5. To finish, press **Stop** in the bar, or Control-Shift-Command-Period. Saying "stop listening" does the same. "Stop" or "stop the task" ends only the task and leaves the microphone on.
 
 **While the microphone is on,** what riftdrive takes for a request goes to your AI company as text, also when it came from a TV or another person. Do not leave it on in *Go* near them: in Go it acts without asking.
 
@@ -133,7 +133,7 @@ Press **Talk** once and keep going. With *Hands-Free* on, you do not press Send,
 
 ## Privacy in short
 - We do not receive your requests, your screen, your memories or your keys. There is no tracking.
-- **The AI company you choose receives text from you, and more than just your question:** the conversation, in your apps the text of the front window with its title and web address, and your saved memories. Words picked up by mistake go along too.
+- **The AI company you choose receives text from you, and more than just your question:** the conversation, in your apps the text of the front window with its title and web address, your saved memories, and lines from older conversations that match. Words picked up by mistake go along too.
 - Sound and pictures stay on your Mac. Learning, and sending memories along, are on from the start; you can turn both off.
 
 | Goes to the AI you chose | Stays on your Mac |
@@ -141,36 +141,39 @@ Press **Talk** once and keep going. With *Hands-Free* on, you do not press Send,
 | Your request, in full | Sound from the microphone |
 | The conversation, with older parts shortened | Pictures of your screen |
 | In your apps: text of the front window, its title and web address, and names of open apps | Text in password fields |
-| Saved memories and matching skills, unless you turn that off | Your API key, except to the company it belongs to |
+| Saved memories, matching skills and up to eight matching lines from older conversations, unless you turn that off | Your API key, except to the company it belongs to |
 
 riftdrive also hides card-like numbers and common key formats in text from your screen. **It can miss some, and other private text can go along:** names, messages, balances, or a password in plain view.
 
 All of it, with limits: **[docs/DATA.md](docs/DATA.md)**.
 
 ## Known problems
-- **0.23.8 was tested offline only** before its release. Since then one short typed task was recorded with it, see [above](#see-it-work). The other real-use tests named here were made with 0.23.7.
-- **Background speech:** in a simulation with 400 new phrases it obeyed 34 that were not meant for it, about 1 in 12. The version before obeyed 35. That is not a real room. In a real test of 0.23.7 in Chat Only with a TV on it answered twice without being asked. It is weakest right after you press Talk, before it knows how loud you are.
-- **Do not rely on your voice to stop it.** Saying "stop" ends the task but also turns the microphone off. "Stop the task" is not understood as Stop and goes to the AI instead. Use the Stop button or the shortcut.
-- **Other voice assistants:** if ChatGPT or another assistant is listening too, riftdrive can take words meant for it.
-- It can often show "not sure that was for me" while people talk nearby.
-- **Slow:** a simple web task took about 36 seconds.
+- **0.23.9 has little real use behind it.** It came out as a test build first, and its maker then approved it as the release. No measured real-use test of it was recorded. The real-use tests named here were made with 0.23.7 and 0.23.8.
+- **Background speech:** in a simulation with 400 new phrases, 0.23.8 obeyed 34 that were not meant for it, about 1 in 12. 0.23.9 was not measured with new phrases; with the known ones it did the same as 0.23.8. That is not a real room. In a real test of 0.23.7 in Chat Only with a TV on it answered twice without being asked. It is weakest right after you press Talk, before it knows how loud you are.
+- **Do not rely on your voice to stop it.** "Stop", "stop the task" and similar phrases end the task, but that was tested with written words, not with real speech. It can miss them, and a TV that says "stop" can end your task. The Stop button and the shortcut are the sure way.
+- **It may want its name first.** Until it knows how loud you are, you can leave out "riftdrive" only for about 20 seconds after Talk or a reply. The bar tells you.
+- **Other voice assistants:** if ChatGPT or another assistant is listening too, riftdrive can take words meant for it. While ChatGPT, Codex, Skydive or Claude is the app in front it leaves ordinary sentences alone, but a request such as "can you ..." can still be taken.
+- It can show "not sure that was for me" while people talk nearby, at most once a minute for ordinary sentences.
+- **Slow:** a simple web task took about 36 seconds with 0.23.7. 0.23.9 saves some waits, about a fifth of the time in a simulation of five short tasks.
 - It can ask again after a yes, or leave a related tab open.
 - Searching in Apple Maps can fail, mostly when an open place card hides the search field.
-- Without *Watch*, the bar and replies stay dark, also on a light page. *Text Color* in the menu changes that.
+- Without *Watch*, the bar stays dark, also on a light page. *Text Color* in the menu changes that, and the look of the replies.
 
 ## What was tested
 | Test | Result |
 |---|---|
-| Offline, on a pretend Mac | 2,904 checks passed |
-| 330 known background phrases, simulated | 28 obeyed, limit 36 |
-| **400 new background phrases, simulated** | **Failed:** 34 obeyed, limit 31 |
-| 200 new requests, simulated | 19 missed |
+| 0.23.9 offline, on a pretend Mac | 3,250 checks passed |
+| 0.23.9, 330 known background phrases, simulated | 28 obeyed, limit 36 |
+| 0.23.9, 270 known requests, simulated | 28 missed, limit 28 |
+| **0.23.8, 400 new background phrases, simulated** | **Failed:** 34 obeyed, limit 31. Not measured again for 0.23.9 |
+| 0.23.8, 200 new requests, simulated | 19 missed. Not measured again for 0.23.9 |
+| Real use of 0.23.9 | No measured test |
 | Real use of 0.23.8 in Go, typed, one person | One short task worked, in about 8 seconds |
 | Real use of 0.23.7 in Go, TV on, one person | One web task worked, in about 36 seconds |
 | Real use of 0.23.7 in Chat Only, TV on | Answered twice without being asked |
 | Real API keys, long tasks, Maps search | Not tested on a real Mac |
 
-Details: [docs/releases/0.23.8.md](docs/releases/0.23.8.md).
+Details: [0.23.9](docs/releases/0.23.9.md) and [0.23.8](docs/releases/0.23.8.md).
 
 ## Questions
 **Does it cost anything?** riftdrive is free. Your AI company may charge you, and an API key is charged for every request.
