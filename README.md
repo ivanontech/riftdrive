@@ -26,7 +26,7 @@ A typed request asks riftdrive to click the blank document and type "Hello from 
 **On this page:** [Download](#download) · [Is it for you?](#is-it-for-you) · [Features](#features) · [Things to say](#things-to-say) · [How a task runs](#how-a-task-runs) · [Your AI account](#your-ai-account) · [Start](#start) · [Hands-free](#hands-free-leave-the-microphone-on) · [Privacy](#privacy-in-short) · [Known problems](#known-problems) · [Tests](#what-was-tested) · [Questions](#questions)
 
 ## Download
-**[Open the releases page](https://github.com/ivanontech/riftdrive/releases)** and take the file ending in `.dmg` from the newest version. "Source code" there is not the app. The app is signed by Warren Baum and checked by Apple.
+**[Open the page of version 0.23.8](https://github.com/ivanontech/riftdrive/releases/tag/v0.23.8)** and take the file ending in `.dmg`. "Source code" there is not the app. The app is signed by Warren Baum and checked by Apple.
 
 You need a Mac with Apple silicon (M1 or newer), macOS 26 or later, and US English for Talk. You can type instead.
 
