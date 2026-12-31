@@ -92,7 +92,7 @@ struct Turns {
     mutating func sort(_ text:String, began:Double, at time:Double, loud:Double?, busy:Bool, card:Bool,crowded:Bool = false,about:About? = nil,since:Double? = nil,around:Bool = false,alone:Bool = true,other:Bool = false) -> Decision {
         let d=judge(text,began:began,at:time,loud:loud,busy:busy,card:card,crowded:crowded,about:about,since:since,around:around,alone:alone,other:other); prompts=false
         if case .ask=d { askedText="" }
-        guard case .unsure=d else { return d }
+        guard case .unsure=d, !checks else { return d }
         // Asking "was that for me?" after every sentence somebody says is noise. A request or an answer always gets the question. A plain sentence
         // gets it once a minute, so the owner is not left without a sign, and never while they talk to another assistant.
         let w=Turns.words(text), plain=Turns.shape(w,busy:busy)==0 && !(card && Turns.answer(w) != nil)
@@ -106,14 +106,31 @@ struct Turns {
     static let plainEvery = 60.0
     /// Another assistant the owner may be speaking to.
     static func rival(_ bundle:String) -> Bool { ["com.openai.","com.anthropic."].contains { bundle.lowercased().hasPrefix($0) } }
+    /// The last phrase only asked whether it is heard. riftdrive answers that itself on the bar.
+    private(set) var checks=false
+    /// "Testing the mic here, can you hear me?" Held back before as something said to a person, so riftdrive kept silent when asked whether it hears.
+    /// The whole phrase must be about that: "yeah I'm still here, can you hear me now" is somebody on the phone.
+    static func micCheck(_ said:[String]) -> Bool { said.count<=14 && said.joined(separator:" ").range(of:micWords,options:.regularExpression) != nil }
+    private static let micWords:String = {
+        let name="(rift ?drive|riff ?drive|rift ?dive|open ?dive)", count="( (testing|one|two|three|1|2|3|123))*"
+        let part="(testing\(count)( (the |my |your |this )?(\(name) )?(mic|mike|microphone)| \(name))?( here| again)?|mic (check|test)\(count)|(can|could|do|did) you (still )?hear me( now| okay| at all)?|why (can|could|do|don|won) (t )?you (not )?(still )?hear me( now| at all)?|are you (there|listening|hearing me))"
+        return "^((hey|hi|hello|ok|okay|so|um|uh|well|yo|dude|bro|man|\(name)) )*\(part)( (and )?\(part))*( (please|dude|bro|man|\(name)))*$"
+    }()
+    /// What the bar says to that. While the owner's level is not known, the name is what always works, and it teaches the level.
+    static func heardYou(known:Bool) -> String { known ? "yes, I can hear you. Go ahead" : "yes, I can hear you. Start with “riftdrive”" }
+    /// What the bar says while it listens. "Just talk" was wrong once the time after Talk had passed and the owner's level was still not known.
+    static func idleHint(known:Bool,open:Bool) -> String { known || open ? "just talk" : "start with “riftdrive”" }
     private mutating func judge(_ text:String, began:Double, at time:Double, loud:Double?, busy:Bool, card:Bool,crowded:Bool,about:About?,since:Double?,around:Bool,alone:Bool,other:Bool) -> Decision {
-        why=""
+        why=""; checks=false
         var raw=text.trimmingCharacters(in:.whitespacesAndNewlines), said=Turns.words(raw)
         if said.isEmpty || Turns.forOther(raw) { return .ignore }
         if let rest=called(raw,busy:busy) { unsureText=""; nextUntil = -1; return .ask(rest) }
         if Turns.isStop(raw) { return .stop }     // from anyone: stopping is always safe
         if raw.range(of:Turns.name,options:.regularExpression) != nil { return hear(raw,began:began,at:time) }   // the name still works
         let far = loud.map { $0 < Turns.quieter } ?? false
+        // Answered on the bar and nothing else: not sent, not kept for a "yes" or a repeat, no level learned, no time without the name opened.
+        // So it does no harm when a television or somebody on the phone says it.
+        if !far, Turns.micCheck(said) { checks=true; why="microphone check"; return .unsure(raw) }
         if card, let yes=Turns.answer(said) {
             // A question is on screen, so a plain answer counts even before the owner's level is known. A quiet one counts when repeated.
             if !far || offered(at:time).flatMap({ Turns.answer(Turns.words($0)) }) == yes { unsureText=""; return .ask(raw) }

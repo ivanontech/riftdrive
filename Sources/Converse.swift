@@ -798,6 +798,7 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
     // Ends listening only. Work is stopped by cancel().
     func halt(_ message:String) {
         guard phase != .stopping else { return }
+        if phase == .listening, message.isEmpty, !renewing { Diary.note("voice","microphone off") }
         id += 1; phase = .stopping; deadline=now+5; voice="Mic off · finishing"
         flush?.cancel(); flushing=false; detach(); job?.cancel(); reader?.cancel()
         salvage(); seen=0
@@ -919,7 +920,7 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
                 Task { @MainActor in if let self, self.id==token { self.halt("Audio route changed · stopped") } }
             }
             loudness=[]; finals=[]; drafts=[]; crowd=0; nearby=Crowd(); if !renewed { learned=OwnLevel(); turns.talk(at:now,for:Turns.followUp) }; renewed=false; lastBuffer=now; phase = .listening; warmUp()
-            voice=handsFree ? "Listening · just talk" : "Listening · start with “riftdrive”"; history.add(.permission,.done,"Microphone on · \(route)")
+            voice=handsFree ? "Listening · just talk" : "Listening · start with “riftdrive”"; history.add(.permission,.done,"Microphone on · \(route)"); Diary.note("voice","microphone on, \(route), hands-free \(handsFree ? "on" : "off")")
         } catch { if id==token { halt("Audio setup error \((error as NSError).code) · stopped") } }
     }
     func update() {
@@ -1016,7 +1017,7 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
         if mixed, case .ask=verdict, text.range(of:Turns.name,options:.regularExpression)==nil, !turns.through(text,busy:agent.busy,warm:warm,about:about,repeated:repeated) { turns.doubt(text,at:now); verdict = .unsure(text) }
         // A question is on screen and this sounds like stop: end it there. Never a yes, and nothing is sent.
         if verdict != .stop, agent.card != nil || planCard || backCard, Turns.nearStop(text) { Diary.note("stop","close to a stop phrase while a question was on screen"); verdict = .stop }
-        do { let kind:String; switch verdict { case .stop: kind="stop"; case .ignore: kind="ignored"; case .summoned: kind="name only"; case .unsure: kind="unsure"; case .ask: kind="taken"; case .more: kind="unfinished, waiting" }
+        do { let kind:String; switch verdict { case .stop: kind="stop"; case .ignore: kind="ignored"; case .summoned: kind="name only"; case .unsure: kind=turns.checks && !mixed ? "answered on the bar, nothing sent" : "unsure"; case .ask: kind="taken"; case .more: kind="unfinished, waiting" }
             let w=Turns.words(text)   // numbers only, never the words
             Diary.note("voice","\(kind), level "+(loud.map { String(format:"%+.0f dB",$0) } ?? "not learned yet")+", shape \(Turns.shape(w,busy:agent.busy)), \(w.count) words"+(windowOpen ? ", no name needed" : "")+(stricter && nearby.on(at:now) ? ", others talking" : "")+(mixed ? ", mixed with other talk" : "")+(agent.card != nil || planCard || backCard ? ", question on screen" : "")+(turns.why.isEmpty || kind=="taken" ? "" : ", because: "+turns.why)+(kind=="unsure" && !mixed && !turns.prompts ? ", not asked" : ""),bad:kind=="unsure") }
         switch verdict { case .ignore,.unsure: if !mixed { learned.passed(heardAt,words:Turns.words(text).count,at:now) }; default: break }
@@ -1027,7 +1028,9 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
             if let loud, loud<Turns.quieter, loud>=Voices.lowest, !nearby.nonstop(at:now), Turns.shape(Turns.words(text),busy:agent.busy)>0 { paint("heard you quietly. Say it once more and I will take it") }
         case .summoned: turns.talk(at:now,for:Turns.followUp); paint("Yes? Go ahead")
         case .more: paint("go on, I am listening")
-        case .unsure: if mixed || turns.prompts { paint(mixed ? "someone else is talking as loud as you, please say it again" : "not sure that was for me. Say “yes”, or say it again") }
+        case .unsure:
+            if turns.checks, !mixed { paint(Turns.heardYou(known:ownerLevel != nil)); hintAt=now+4 }      // shown for 8 s
+            else if mixed || turns.prompts { paint(mixed ? "someone else is talking as loud as you, please say it again" : loud==nil && !windowOpen ? "not sure that was for me. Say “yes”, or start with “riftdrive”" : "not sure that was for me. Say “yes”, or say it again") }
         case .ask(let q):
             if let h=heardAt { learned.took(h,sure:repeated || Turns.confirms(Turns.words(text)) || text.range(of:Turns.name,options:.regularExpression) != nil,alone:alone,at:now) }   // a stray first sentence must not set the level
             // Without the name, the assistant judges first whether it was meant for it. That is part of the same request.
@@ -1123,7 +1126,7 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
         let on=isLive; if wasLive && !on { settleUntil=now+0.7 }; wasLive=on
         var f=DiveFace.Facts()
         f.listening = phase == .listening; f.checking = phase == .checking; f.starting = phase == .starting; f.stopping = phase == .stopping; f.level=level
-        if handsFree && f.listening && !agent.busy { f.hint = now-hintAt<4 && !hint.isEmpty ? hint : "just talk" }
+        if handsFree && f.listening && !agent.busy { f.hint = now-hintAt<4 && !hint.isEmpty ? hint : Turns.idleHint(known:ownerLevel != nil,open:turns.open(at:now)) }
         else if f.listening && now-hintAt<4 { f.hint=hint }
         if agent.state == .thinking { f.asking="Thinking"; f.assistant=agent.assistant; f.slow=SubscriptionClient.isSlow(now-agent.since) }
         f.looking = agent.state == .looking ? (agent.working.isEmpty ? "the app in front" : agent.working) : ""; f.acting = agent.state == .acting; f.yielding = agent.yielding; f.doing = f.acting ? agent.working : ""; f.yourTurn = agent.busy && agent.state == .waiting
