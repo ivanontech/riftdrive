@@ -89,12 +89,13 @@ enum Hands {
         return false
     }
     /// What macOS says is under a point must be the reviewed app, and for a known control, that control or something inside or around it.
-    private static func under(_ p: CGPoint, _ look: Look, _ want: AXUIElement?) -> Bool {
+    private static func under(_ p: CGPoint, _ look: Look, _ want: AXUIElement?, quiet: Bool = false) -> Bool {
         var hit: AXUIElement?
         let r = AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(p.x), Float(p.y), &hit)
         // Only the Screenshot toolbar is read from a program other than the reviewed app, and then its own button must be there.
         let guest = want.map { w in look.sight.items.contains { !$0.from.isEmpty && look.parts[$0.ref].map { CFEqual($0, w) } == true } ? AX.pid(w) : look.pid } ?? look.pid
         guard r == .success, let hit, belongs(hit, guest) else {
+            if quiet { return false }
             let who = hit.map { AX.pid($0) } ?? 0
             Grip.onCut?("under the target: \(r != .success ? "nothing readable, code \(r.rawValue)" : who == getpid() ? "riftdrive's own window" : NSRunningApplication(processIdentifier: who)?.localizedName ?? "another program")")
             return false
@@ -292,7 +293,15 @@ enum Hands {
         let field = look.sheet.map { $0.intersection(look.windowFrame) }.flatMap { $0.isNull || $0.height < 40 ? nil : $0 } ?? look.windowFrame
         var p = CGPoint(x: field.midX, y: field.midY)
         if let item { let (q, why) = spot(item, look, token); guard let q else { return token.live ? .refused(why) : .stopped }; p = q }
-        else { guard !look.windowFrame.isNull, bring(look, token) else { return token.live ? .refused("There is no window to scroll.") : .stopped } }
+        else {
+            guard !look.windowFrame.isNull, bring(look, token) else { return token.live ? .refused("There is no window to scroll.") : .stopped }
+            // The wheel turns whatever is under the pointer. The middle of the window can be under riftdrive's own panel, or on a part that does not
+            // scroll, and then nothing moved. So: a place in this window that is not covered, and if there is one, a place on the part that scrolls.
+            if let q = choose(places(field), free: { under($0, look, nil, quiet: true) }, scrolls: { scrollable($0) }) {
+                if q != p { Grip.onCut?("scroll: the middle of the window was covered or does not scroll, using another place in it") }
+                p = q
+            }
+        }
         guard under(p, look, nil) else { return .refused("Another window covers that place.") }
         if let c = glide(to: p, g) { return ended(c, begun: false, "") }
         // The wheel goes to whatever is under the pointer, not to the app in front, so that is what is checked.
@@ -303,6 +312,26 @@ enum Hands {
         return .sent("Scrolled")
     }
 
+    /// Places in a window where the wheel may be turned, the middle first. All well inside, away from title bar, toolbar and edges.
+    static func places(_ f: CGRect) -> [CGPoint] {
+        guard f.width >= 120, f.height >= 120 else { return [CGPoint(x: f.midX, y: f.midY)] }
+        return [(0.5, 0.5), (0.5, 0.66), (0.5, 0.36), (0.33, 0.5), (0.67, 0.5), (0.33, 0.66), (0.67, 0.66), (0.33, 0.36), (0.67, 0.36), (0.5, 0.8), (0.2, 0.5), (0.8, 0.5)].map { CGPoint(x: (f.minX + f.width * $0.0).rounded(), y: (f.minY + f.height * $0.1).rounded()) }
+    }
+    /// The first place that is free and on something that scrolls. Without one, the first that is free. nil: every place is covered.
+    static func choose(_ places: [CGPoint], free: (CGPoint) -> Bool, scrolls: (CGPoint) -> Bool) -> CGPoint? {
+        let open = places.filter(free)
+        return open.first(where: scrolls) ?? open.first
+    }
+    /// True when what is under this point lies in a web page or a scrolling list or text.
+    private static func scrollable(_ p: CGPoint) -> Bool {
+        var hit: AXUIElement?
+        guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(p.x), Float(p.y), &hit) == .success, var e = hit else { return false }
+        for _ in 0..<30 {
+            let role = AX.words(AX.get(e, kAXRoleAttribute)); if role == "AXScrollArea" || role == "AXWebArea" { return true }
+            guard let up = AX.part(AX.get(e, kAXParentAttribute)) else { return false }; e = up
+        }
+        return false
+    }
     /// The control that would receive typing now, if it belongs to the reviewed app and is not a password field.
     static func focus(_ look: Look) -> (AXUIElement?, String) {
         guard front() == look.pid else { return (nil, "\(look.sight.app) is not in front.") }

@@ -349,6 +349,12 @@ struct Reply: Equatable {
             return [.type(quoted ? String(t.dropFirst().dropLast()) : t, into: nil)]
         }
         if let t = rest("press"), let k = KeyPress.parse(bare(t).replacingOccurrences(of: " plus ", with: "+")) { return [.key(k)] }
+        // Said the way people say it. Each of these used to cost a whole question to the assistant.
+        switch bare(low) { case "page down": return [.scroll(nil, 0, -12)]; case "page up": return [.scroll(nil, 0, 12)]; default: break }
+        if let t = rest("scroll"), let r = bare(t).lowercased().range(of: #"^(up|down|left|right) (a bit|a little|a little bit|slightly|some|more|some more|a bit more|further|a lot|way (up|down))$"#, options: .regularExpression), r.lowerBound == bare(t).startIndex {
+            let w = bare(t).lowercased().split(separator: " ").map(String.init), much = w.dropFirst().joined(separator: " ")
+            if let m = wheel(w[0], ["a bit", "a little", "a little bit", "slightly"].contains(much) ? 2 : much.hasPrefix("a lot") || much.hasPrefix("way") ? 15 : 5) { return [.scroll(nil, m.0, m.1)] }
+        }
         if let t = rest("scroll") {
             let w = bare(t).lowercased().split(separator: " ").map(String.init)
             guard let d = w.first, w.count <= 2, let m = wheel(d, min(max(w.count == 2 ? Int(w[1]) ?? 0 : 5, 1), 30)) else { return nil }
@@ -383,7 +389,7 @@ struct Reply: Equatable {
         if let a = app(rest("close and reopen", "close and re-open", "quit and reopen", "quit and re-open", "restart", "relaunch", "reopen", "re-open")) { return [.quitApp(a), .openApp(a)] }
         if let t = rest("close", "quit"), let r = t.range(of: #"(?i)\s+(and|then|and then)\s+(re-?open|restart|open|relaunch)(\s+it)?(\s+again)?[.!]?$"#, options: .regularExpression), let a = app(String(t[..<r.lowerBound])) { return [.quitApp(a), .openApp(a)] }
         if let a = app(rest("quit", "close")) { return [.quitApp(a)] }
-        if let t = rest("open", "switch to"), t.count <= 40, installed(bare(t)) { return [.openApp(bare(t))] }
+        if let t = rest("open", "switch to", "switch over to", "switch back to", "go to", "go back to", "bring up", "pull up", "open up", "show me"), t.count <= 40, installed(bare(t)) { return [.openApp(bare(t))] }
         return nil
     }
 }
@@ -757,6 +763,17 @@ enum Recheck {
 }
 enum Ask {
     /// In Go or Ask mode a plain question is answered like this first, without the screen.
+    /// For sentences the owner said while thinking aloud. The answer is a brief. Nothing is carried out and the screen is never asked for.
+    static let idea = """
+    You are riftdrive, a voice-first assistant on the owner's Mac. The owner has been thinking aloud, and the request holds their sentences as they were heard: expect small recognition errors, and now and then a sentence from a television or another person that does not belong. They were not asking you to do anything yet. Do not carry anything out, do not ask to see the screen, and do not ask whether it was meant for you.
+    Turn it into a brief they could hand to someone who builds it. Plain text for a small panel, no markup, at most nine short lines:
+    First line: what they want, in one sentence, in their own terms.
+    Then up to five lines, each starting with "- ": the parts or steps, in the order they would be done. Only what they said or what clearly follows from it.
+    Then one line starting with "Missing: " with up to three things they did not say and a builder would have to know, or that they may have overlooked. Leave the line out if nothing is missing.
+    Use the earlier conversation, open tasks and memories where they fit: say so when the idea belongs to a task that is already open. If there was a brief before and these sentences add to it, give the whole brief again with the changes in it.
+    If the sentences are talk with another person, a broadcast, or remarks that are no idea, plan or wish, reply with exactly NOT_FOR_ME.
+    Notes marked unverified or old may be wrong; say so when it matters.
+    """
     static let talk = chat.replacingOccurrences(of: "You cannot see or control anything in this mode.", with: "You have not been shown the screen. If you need to see it or use the Mac to answer, reply with exactly NEED_SCREEN.")
     static let chat = "You are riftdrive, a voice-first assistant on the owner's Mac. Your answer is shown in a small panel, never spoken: about two sentences and never more than three, no markup, unless the owner asks for more. Keep needed numbers and conditions, and put source addresses at the end. This is one running conversation: words such as it, that one, the other one or yes point to the last requests and answers, even two or three back, so do not ask for what was already said. The owner speaks, so expect small recognition errors. The microphone can also pick up a television or other people: if the request is clearly not meant for you, reply with exactly NOT_FOR_ME. You cannot see or control anything in this mode. Notes marked unverified or old may be wrong; say so when it matters."
     /// The same for Go, where riftdrive asks nothing before a step, so the assistant must know that a step is final.

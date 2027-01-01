@@ -113,7 +113,7 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
     lazy var menu=AppMenu(keys:keys,port:.live,stop:{ [weak self] in self?.cancel() },typed:{ [weak self] in self?.entry.stringValue ?? "" },controlOpen:{ [weak self] in self.map { $0.agent.busy || $0.screen.busy } ?? true })
     lazy var mindWindow=MindWindow(mind:mind,book:book)
     /// Working on open tasks while the owner is away, see Away. `ownerAt`: last time the owner said or asked something.
-    var ownerAt=ProcessInfo.processInfo.systemUptime, awayHold=false, awayBack:(id:Int,at:Double)?, awayIDs=[Int](), awayHands:(presses:UInt32,moves:UInt32)?, awayLook = -100.0, awayWhy="", awayStay:NSObjectProtocol?, guesses=Set<UInt64>()
+    var ownerAt=ProcessInfo.processInfo.systemUptime, awayHold=false, awayBack:(id:Int,at:Double)?, awayIDs=[Int](), awayHands:(presses:UInt32,moves:UInt32)?, awayLook = -100.0, awayWhy="", awayStay:NSObjectProtocol?, guesses=Set<UInt64>(), briefs=Set<UInt64>(), ideas=Ideas()
     var waitingSince=[UInt64:Double](), wasOnline=false, wentOff=0.0, lostTold=false
     lazy var historyWindow=HistoryWindow(history)
     lazy var dive:DiveMenu={ var h=menuHost(); h.forgetLevel={ [weak self] in guard let self else { return }; VoiceMemory.forget(); levelBefore=nil; learned=OwnLevel(); show("Forgotten. riftdrive learns again how loud you are from your next requests.") }; h.updates={ [weak self] in self?.menu.openUpdates() }; return DiveMenu(h) }()
@@ -514,10 +514,10 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
         guard planOK else { planCard = connected && link.online && (askPlan || (!queue.paused && queue.items.contains { $0.state == .ready })); return }
         guard let item=queue.claim(online:link.online,connected:connected,billing:true) else { return }
         if book.job==nil { book.begin(item.text) }
-        let guess=guesses.remove(item.key) != nil
-        if !guess { show(""); ownerAt=now; awayHold=false }; retry=nil   // what the owner may be reading stays, until it is known that the words were for riftdrive
+        let guess=guesses.remove(item.key) != nil, brief=briefs.remove(item.key) != nil
+        if !guess && !brief { show(""); ownerAt=now; awayHold=false }; retry=nil   // what the owner may be reading stays, until it is known that the words were for riftdrive
         let shaky=doubts.remove(item.key) != nil; if shaky { learner.doubt(item.text) }
-        agent.start(item.text,doubt:shaky,light:guess) { [weak self] result,reason in
+        agent.start(item.text,doubt:shaky,light:guess || brief,idea:brief) { [weak self] result,reason in
             guard let self else { return }
             self.queue.resolve(item,outcome:result,reason:reason)
             guard result == .notSent else { return }
@@ -1063,6 +1063,7 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
             let w=Turns.words(text)   // numbers only, never the words
             Diary.note("voice","\(kind), level "+(loud.map { String(format:"%+.0f dB",$0) } ?? (familiar ? "like before, not confirmed yet" : "not learned yet"))+", shape \(Turns.shape(w,busy:agent.busy)), \(w.count) words"+(windowOpen ? ", no name needed" : "")+(stricter && nearby.on(at:now) ? ", others talking" : "")+(mixed ? ", mixed with other talk" : "")+(agent.card != nil || planCard || backCard ? ", question on screen" : "")+(turns.why.isEmpty || kind=="taken" ? "" : ", because: "+turns.why)+(kind=="unsure" && !mixed && !turns.prompts ? (turns.missed ? ", said so on the bar" : ", not asked") : "")+timing,bad:kind=="unsure") }
         switch verdict { case .ignore,.unsure: if !mixed { learned.passed(heardAt,words:Turns.words(text).count,at:now) }; default: break }
+        if thinksAloud(verdict,text,mixed:mixed,from:from) { return }
         switch verdict {
         case .stop: spokenStop(text)
         case .ignore:                                         // background: nothing sent or done
@@ -1082,6 +1083,45 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
             overheard=text.range(of:Turns.name,options:.regularExpression)==nil && !(q != text && Turns.confirms(Turns.words(text)))
             spoken(q,from:from); overheard=false
         }
+    }
+    // MARK: thinking aloud
+    /// Thinking aloud may be kept and asked about: never with Stricter While Others Talk, never while a question is on screen, and not for 90 s after the
+    /// assistant said that what it heard was not for riftdrive.
+    var ideaOK:Bool { handsFree && !stricter && connected && planOK && link.online && !remoteBusy && agent.card==nil && !planCard && !backCard && recover==nil && turns.guesses(at:now) }
+    /// True: the words were kept as a note, or ended the thinking, and nothing else is to be done with them.
+    func thinksAloud(_ verdict:Turns.Decision,_ text:String,mixed:Bool,from:Double?) -> Bool {
+        let taken:Bool, words:String
+        switch verdict { case .ask(let q): taken=true; words=q; case .unsure(let t): taken=false; words=t; default: return false }
+        guard !mixed, ideaOK, !(turns.checks && !taken) else { return false }
+        let named=text.range(of:Turns.name,options:.regularExpression) != nil
+        switch Ideas.command(words) {
+        case .begin(let rest):
+            ideas.begin(at:now); if let rest { _ = ideas.hear(rest,at:now) }
+            Diary.note("idea","opened by voice"); turns.talk(at:now,for:Turns.followUp); paint("thinking with you. Say “do it” or “send it to Hermes” when it is right"); hintAt=now+4; return true
+        case .drop where ideas.open || ideas.count>0:
+            Diary.note("idea","dropped, \(ideas.count) note(s)"); ideas.end(); paint("dropped"); return true
+        case .act where ideas.open || !ideas.unsent.isEmpty:
+            // The assistant has the brief in the conversation. Sentences it has not seen yet go along, so "do it" means all of it.
+            // Held-back words end it only when the owner opened it on purpose. Otherwise they stay held, as always.
+            guard taken || named || ideas.open else { return false }
+            let more=ideas.unsent; Diary.note("idea","ended with a request, \(ideas.count) note(s)"); ideas.end()
+            spoken(more.isEmpty ? words : words+"\n"+Ideas.aside(more),from:from); return true
+        default: break
+        }
+        // With the name it is a request, also in the middle of an idea.
+        if ideas.open, !named { if ideas.hear(words,at:now) { Diary.note("idea","note \(ideas.count), \(Turns.words(words).count) words"); paint("noted") }; return true }
+        // Not opened on purpose: only sentences that are no request and were held back until now. Whatever is taken as a request stays one.
+        if !taken, !agent.busy, turns.why=="plain statement", !lastReply.isEmpty, now-lastReplyAt<Turns.long, ideas.hear(words,at:now) { Diary.note("idea","kept a held sentence, \(ideas.count) so far"); return true }
+        return false
+    }
+    /// The owner has paused: one question without the screen, answered with a brief. No step can come of it.
+    func briefIfDue() {
+        guard phase == .listening, ideas.count>0 || ideas.open else { return }
+        let idle=draft.isEmpty && finalWords.isEmpty && !flushing && !agent.busy && ideaOK && !queue.paused && queue.items.allSatisfy { $0.state != .ready && $0.state != .sending }
+        guard let q=ideas.due(at:now,quiet:now-lastChange,idle:idle) else { return }
+        if let issue=queue.add(q,voice:true,approve:true) { Diary.note("idea","brief not asked: \(issue)",bad:true); return }
+        if let k=queue.items.last?.key { waitingSince[k]=now; doubts.insert(k); briefs.insert(k) }
+        Diary.note("idea","brief asked, \(ideas.count) note(s)"); pump()
     }
     /// Without the name, and perhaps not for riftdrive: the assistant judges it, as one request without the screen. If it was not, nothing stays of it.
     func askIfMine(_ q:String) {
@@ -1200,6 +1240,7 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
             Diary.note("action","takeover check: real \(r.real), moved \(r.moved), other program \(!by.isEmpty)"); show(r.words)
         }
         if tickAt>0, now-tickAt>1.5 { Diary.note("app",String(format:"stalled for %.1f s",now-tickAt),bad:true) }
+        briefIfDue()
         // Short stalls are what makes the bar feel sluggish. Counted here, written to the log when a task ends.
         if tickAt>0, now-tickAt>0.25 { stalls += 1; stallMost=max(stallMost,now-tickAt) }
         tickAt=now

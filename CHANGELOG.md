@@ -2,8 +2,12 @@
 
 Newest first. The full notes of each version, with what was tested, are in [docs/releases](docs/releases).
 
-## 0.23.13 test 1
+## 0.23.13 test 2
 What changed since 0.23.12:
+- Thinking aloud becomes a brief: sentences that are no request are kept for a few minutes, and when you pause the AI model is asked once for what you want, its parts and what is missing. Nothing is done from it until you say "do it" or "send it to Hermes". "I have an idea" opens it on purpose.
+- More works at once, without the AI model: "go to Hermes", "bring up Safari", "page down", "scroll down a bit".
+- A scroll takes a place in the window that riftdrive's own panel does not cover, and on the part that scrolls.
+- *Go On While I Am Away* is on from the start.
 - The end of what you say is counted from your voice, not from the written words, when the room has been quiet since. About 0.8 seconds sooner.
 - An open riftdrive menu no longer holds back answers and heard words. Nothing is clicked or typed while it is open.
 - No wait of 2 seconds on every look while Watch is on.

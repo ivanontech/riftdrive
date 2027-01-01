@@ -9,7 +9,8 @@ enum Away {
     static let rest = 180.0                        // seconds without the owner's hand or words
     static let rounds = 25, daily = 100            // requests to the AI, for one task in one go and for one day
     static let tries = 2, pause = 1800.0, days = 7.0
-    static var on: Bool { get { UserDefaults.standard.bool(forKey: key) } set { UserDefaults.standard.set(newValue, forKey: key) } }
+    /// On unless the owner turned it off. It was off until asked for; the owner wanted fewer switches to find.
+    static var on: Bool { get { UserDefaults.standard.object(forKey: key) as? Bool ?? true } set { UserDefaults.standard.set(newValue, forKey: key) } }
 
     /// The task worked on last among those that can go on without the owner.
     static func pick(_ jobs: [Job], by service: String, now: Date = Date()) -> (job: Int, errand: Errand)? {
