@@ -95,12 +95,20 @@ struct Turns {
         let d=judge(text,began:began,at:time,loud:loud,busy:busy,card:card,crowded:crowded,about:about,since:since,around:around,alone:alone || (loud==nil && familiar),other:other,familiar:loud==nil && familiar); prompts=false; missed=false
         if case .ask=d { askedText=""; asks=0; heldAt = -1000 }
         guard case .unsure=d, !checks else { return d }
+        // "Others keep talking" counted every word that was heard, also a television clearly quieter than the owner and the owner's own words that were held
+        // back. With a television on it was always true, so nothing was asked, nothing was said on the bar and nothing was judged. Now it is the
+        // loudness that tells: nobody else about as loud as this voice has been talking, see OwnLevel.alone.
+        let noisy = around && !(alone && (loud ?? -100) >= Turns.close)
         // Long talk from close by, or words only people say to each other: the owner is talking to somebody else. For a while nothing is guessed.
         let said=Turns.words(text), personal=why=="sounds like for a person" && !About.softly(said)
-        if (loud ?? -100) >= Turns.close, said.count>40 || personal { elseAt=time }
+        if (loud ?? -100) >= Turns.close, said.count>Turns.longest || personal { elseAt=time }
         // Without the name, in a conversation or up to half an hour after the last reply: the assistant is asked whether it was meant for it, without the
         // screen, instead of dropping the words. Only the owner's own loudness, a short sentence, nobody else talking, no question on screen.
-        if guess, !card, !busy, !other, !crowded, !around, alone, (loud ?? -100) >= Turns.closest, (2...25).contains(said.count), !Turns.broadcast(said), !Turns.story(said), !Turns.room(said),
+        // Not held up by a running task: it is asked about when the task is over. Nor by "he" or "I said", which the owner says as often as a film does.
+        // A little quieter than usual counts only as the louder voice of two: with a quieter television running it is known which one the owner is. In a
+        // quiet room a voice 5 dB down may as well be a television alone.
+        let floor = around && alone ? Turns.close : Turns.closest
+        if guess, !card, !other, !crowded, !noisy, alone, (loud ?? -100) >= floor, (2...Turns.longest).contains(said.count), !Turns.broadcast(said), !Turns.room(said),
            let since, since < Turns.long, time-elseAt > Turns.elseLife, why=="plain statement" || (why=="sounds like for a person" && !personal) { guessed=true; askedText=""; asks=0; heldAt = -1000; return d.taken }
         // Asking "was that for me?" after every sentence somebody says is noise. A request or an answer always gets the question. A plain sentence
         // gets it once a minute, so the owner is not left without a sign, and never while they talk to another assistant.
@@ -110,12 +118,12 @@ struct Turns {
         let eager = learning && !around && !crowded && asks<Turns.mostAsks && time-plainAt>=Turns.askEvery
         // The owner's own loudness, nobody else talking, and the second short sentence in a row that was held back: somebody is trying again. Three questions
         // at most until something is taken, then once a minute again.
-        let close = !around && !crowded && !other && w.count<=25 && (loud ?? -100) >= Turns.closest
+        let close = !noisy && !crowded && !other && w.count<=25 && (loud ?? -100) >= Turns.closest
         let retry = close && time-heldAt<=Turns.retryLife && asks<Turns.mostRetries && time-plainAt>=Turns.askEvery
         prompts = !plain || (!card && !other && (eager || retry || time-plainAt>=Turns.plainEvery)); if prompts, plain, eager || retry { asks += 1 }
         // Everything else held back from close by gets a line on the bar. It asks nothing, a "yes" to it takes nothing, and it is not shown while others
         // keep talking. Without it the bar went on saying "just talk" while the owner's words were dropped, and he spoke louder and louder.
-        missed = !prompts && !card && !around && !crowded && (loud.map { $0 >= Turns.close } ?? true)
+        missed = !prompts && !card && !noisy && !crowded && (loud.map { $0 >= Turns.close } ?? true)
         if close { heldAt=time }
         if prompts { askedText=unsureText; askedAt=time; if plain { plainAt=time } }
         return d
@@ -125,7 +133,7 @@ struct Turns {
     /// Taken only so that the assistant can judge it, see above. No loudness is learned from it.
     private(set) var guessed=false
     private var elseAt = -1000.0
-    static let long = 1800.0, elseLife = 90.0
+    static let long = 1800.0, elseLife = 90.0, longest = 60
     /// The assistant said it was for somebody else. Not asked again at once: each time costs a request.
     mutating func notMine(at time:Double) { elseAt=time }
     func guesses(at time:Double) -> Bool { time-elseAt > Turns.elseLife }

@@ -12,31 +12,41 @@ struct DiveFace: Equatable {
         var watching = false, recording = false, choosing = false
         var looking = "", acting = false, yielding = false, doing = "", yourTurn = false, paused = false, hint = ""            // looking: the app being read
         var level = 0.0, outcome = "", alert = ""                     // level: microphone input, 0 to 1
+        var task = ""                                                 // what is being worked on, in the owner's words
     }
     var button = Button.talk, label = "Talk", line = "", micOn = false, level = 0.0, busy = false, wave = RiftWave.Mode.idle
 
     static func make(_ f: Facts) -> DiveFace {
         let live = f.listening || f.checking || f.starting || !f.asking.isEmpty || f.connecting || f.watching || f.recording || f.choosing || !f.looking.isEmpty || f.acting || f.yourTurn
         var o = DiveFace()
+        // The work itself instead of "Thinking", "Looking" or "Working". Without a task, the old words for what the hands do.
+        let work = f.acting || !f.looking.isEmpty || !f.asking.isEmpty ? (!f.task.isEmpty ? f.task : f.acting ? "Working" : !f.looking.isEmpty ? "Looking" : f.asking) : ""
         o.button = f.stopping && !live ? .stopping : live ? .stop : .talk    // Talk only when nothing can be stopped
         o.micOn = f.listening; o.level = f.listening ? max(0, min(1, f.level)) : 0
-        o.label = f.stopping && !live ? "Stopping…" : f.checking ? "Checking…" : f.starting ? "Starting…" : f.yourTurn ? "Your turn" : f.yielding ? "Your mouse" : f.acting ? "Working" : !f.looking.isEmpty ? "Looking" : f.recording ? "Recording" :
-            !f.asking.isEmpty ? f.asking : f.watching ? "Watching" : f.choosing ? "Pick a window" : 
-            f.connecting ? "Connecting" : f.listening ? "Listening" : "Talk"
+        o.label = f.stopping && !live ? "Stopping…" : f.checking ? "Checking…" : f.starting ? "Starting…" : f.yourTurn ? "Your turn" : f.yielding ? "Your mouse" : f.acting || !f.looking.isEmpty ? work : f.recording ? "Recording" :
+            !f.asking.isEmpty ? (f.slow ? "Slow connection" : work) : f.watching ? "Watching" : f.choosing ? "Pick a window" : 
+            f.connecting ? "Connecting" : f.listening ? "Mic on" : "Talk"
         o.busy = !f.asking.isEmpty || !f.looking.isEmpty || f.acting || f.connecting || f.checking || f.starting
         o.wave = f.yourTurn ? .turn : f.acting ? .working : o.busy ? .thinking : o.micOn ? .listening : .idle
         var parts: [String] = []
-        if f.listening { parts.append("Mic on") } else if f.checking || f.starting { parts.append("Mic still off") }
-        if !f.asking.isEmpty { parts.append(f.slow ? "asked \(f.assistant), slow reply" : "asked \(f.assistant)") }
+        if f.listening { if o.label != "Mic on" { parts.append("Mic on") } } else if f.checking || f.starting { parts.append("Mic still off") }
+        if !f.asking.isEmpty { parts.append(f.slow ? "still waiting for \(f.assistant)" : "asked \(f.assistant)") }
         if f.recording { parts.append("saving your screen to a file") } else if f.watching { parts.append("seeing 1 window or display") }
         if f.yielding { parts.append("goes on when it rests") } else if f.acting { parts.append(f.doing.isEmpty ? "using the mouse or keyboard" : f.doing) } else if !f.looking.isEmpty { parts.append("reading \(f.looking)") }
         if f.paused { parts.append("paused, not touching your Mac") }
         if parts.isEmpty && !live && !f.stopping { parts = f.outcome.isEmpty ? [] : [f.outcome] }
-        else if parts == ["Mic on"] && !f.hint.isEmpty { parts.append(f.hint) }
+        else if parts == ["Mic on"] || (parts.isEmpty && f.listening), !f.hint.isEmpty { parts.append(f.hint) }
         if !f.alert.isEmpty { parts = [f.alert] }
         let s = parts.joined(separator: " · ")
         o.line = s.prefix(1).uppercased() + s.dropFirst()
         return o
+    }
+    /// A request as a title for the bar: its first words, whole words only.
+    static func short(_ s: String, _ most: Int = 22) -> String {
+        let t = s.split(whereSeparator: \.isWhitespace).joined(separator: " "); guard t.count > most else { return t.prefix(1).uppercased() + t.dropFirst() }
+        var out = ""; for w in t.split(separator: " ") { if out.count + w.count + 1 > most { break }; out += (out.isEmpty ? "" : " ") + w }
+        if out.isEmpty { out = String(t.prefix(most)) }
+        return out.prefix(1).uppercased() + out.dropFirst() + "…"
     }
     var spoken: String { (button == .talk && label == "Talk" ? "Ready, microphone off" : label) + (line.isEmpty ? "" : ". " + line) }
 }

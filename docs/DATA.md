@@ -1,6 +1,6 @@
 # Privacy: what leaves your Mac
 
-This describes riftdrive 0.23.11 test 3. It follows [riftdrive.com/privacy](https://www.riftdrive.com/privacy), which was written for 0.23.6. New since then: Check for Updates asks GitHub, lines from older conversations can go along with a request, words without the name can go to your AI model to ask whether they were meant for riftdrive, and riftdrive can read its own menu and the menu bar.
+This describes riftdrive 0.23.11 test 4. It follows [riftdrive.com/privacy](https://www.riftdrive.com/privacy), which was written for 0.23.6. New since then: Check for Updates asks GitHub, lines from older conversations can go along with a request, words without the name can go to your AI model to ask whether they were meant for riftdrive, and riftdrive can read its own menu and the menu bar.
 
 - riftdrive works on your Mac. **We do not receive your requests, your screen, your memories or your keys.** There is no tracking.
 - **The AI company you choose does receive text from you**, and more of it than just your question.
@@ -14,7 +14,7 @@ This describes riftdrive 0.23.11 test 3. It follows [riftdrive.com/privacy](http
 
 Your words, the conversation, the task list, memories, skills and learning work the same way in all three. **Words the microphone picked up by mistake, from a TV or another person, can go along as if you had said them.**
 
-**Words without the name.** In the half hour after a reply, a short sentence about as loud as you, that may not be meant for riftdrive, goes to your AI model to ask whether it was. This conversation goes along, your screen does not. If it was not for riftdrive, it is not kept here. What the AI company keeps is up to its terms. *Stricter While Others Talk* turns this off, but then it also misses more of your requests.
+**Words without the name.** In the half hour after a reply, a sentence of up to 60 words about as loud as you, that may not be meant for riftdrive, goes to your AI model to ask whether it was. This conversation goes along, your screen does not. If it was not for riftdrive, it is not kept here. What the AI company keeps is up to its terms. *Stricter While Others Talk* turns this off, but then it also misses more of your requests.
 
 **While you are away.** If you turn on *Tasks > Go On While I Am Away*, riftdrive reads your screen and sends its text, as in any task, while you are not there. It is off at first.
 

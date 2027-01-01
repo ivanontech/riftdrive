@@ -2,6 +2,13 @@
 
 Newest first. The full notes of each version, with what was tested, are in [docs/releases](docs/releases).
 
+## 0.23.11 test 4
+What changed since 0.23.11 test 3. Everything since 0.23.10 is this list and the one below it:
+- Answers with a television on: only talk about as loud as you stops the check with your AI model and the line on the bar, not a quieter television.
+- Sentences of up to 60 words, and sentences with "he", "she" or "I said", go to that check. What you say during a task is checked when it is over.
+- The bar names the task and what is being done for it. "Listening" and "Thinking" are gone; "Slow connection" after 6 seconds without an answer.
+- More of what is said near the Mac goes to your AI model to be judged.
+
 ## 0.23.11 test 3
 What changed since 0.23.10:
 - Needs the name "riftdrive" less: for half an hour after a reply it asks your AI model whether a plain sentence was meant for it.

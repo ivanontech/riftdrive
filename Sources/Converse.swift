@@ -1042,7 +1042,7 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
         if mixed, case .ask=verdict, text.range(of:Turns.name,options:.regularExpression)==nil, !turns.through(text,busy:agent.busy,warm:warm,about:about,repeated:repeated) { turns.doubt(text,at:now); verdict = .unsure(text) }
         // A question is on screen and this sounds like stop: end it there. Never a yes, and nothing is sent.
         if verdict != .stop, agent.card != nil || planCard || backCard, Turns.nearStop(text) { Diary.note("stop","close to a stop phrase while a question was on screen"); verdict = .stop }
-        do { let kind:String; switch verdict { case .stop: kind="stop"; case .ignore: kind="ignored"; case .summoned: kind="name only"; case .unsure: kind=turns.checks && !mixed ? "answered on the bar, nothing sent" : "unsure"; case .ask: kind=guessed ? "asking the assistant whether it was for riftdrive" : "taken"; case .more: kind="unfinished, waiting" }
+        do { let kind:String; switch verdict { case .stop: kind="stop"; case .ignore: kind="ignored"; case .summoned: kind="name only"; case .unsure: kind=turns.checks && !mixed ? "answered on the bar, nothing sent" : "unsure"; case .ask: kind=guessed ? "asking the assistant whether it was for riftdrive"+(agent.busy ? ", after this task" : "") : "taken"; case .more: kind="unfinished, waiting" }
             let w=Turns.words(text)   // numbers only, never the words
             Diary.note("voice","\(kind), level "+(loud.map { String(format:"%+.0f dB",$0) } ?? (familiar ? "like before, not confirmed yet" : "not learned yet"))+", shape \(Turns.shape(w,busy:agent.busy)), \(w.count) words"+(windowOpen ? ", no name needed" : "")+(stricter && nearby.on(at:now) ? ", others talking" : "")+(mixed ? ", mixed with other talk" : "")+(agent.card != nil || planCard || backCard ? ", question on screen" : "")+(turns.why.isEmpty || kind=="taken" ? "" : ", because: "+turns.why)+(kind=="unsure" && !mixed && !turns.prompts ? (turns.missed ? ", said so on the bar" : ", not asked") : ""),bad:kind=="unsure") }
         switch verdict { case .ignore,.unsure: if !mixed { learned.passed(heardAt,words:Turns.words(text).count,at:now) }; default: break }
@@ -1070,7 +1070,7 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
     func askIfMine(_ q:String) {
         if let issue=queue.add(q,voice:true,approve:true) { paint("Not sent · "+issue); return }
         if let k=queue.items.last?.key { waitingSince[k]=now; doubts.insert(k); guesses.insert(k) }
-        paint("checking if that was for me"); pump()
+        paint(agent.busy ? "heard you. I look at that when this is done" : "checking if that was for me"); pump()
     }
     /// Words without the name would be taken now, or the assistant asked about them.
     var plainOK:Bool { let s=now-lastReplyAt; return !lastReply.isEmpty && (s<Turns.warm || (s<Turns.long && !stricter && connected && planOK && link.online && turns.guesses(at:now))) }
@@ -1205,7 +1205,9 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
         f.listening = phase == .listening; f.checking = phase == .checking; f.starting = phase == .starting; f.stopping = phase == .stopping; f.level=level
         if handsFree && f.listening && !agent.busy { f.hint = now-hintAt<4 && !hint.isEmpty ? hint : Turns.idleHint(known:ownerLevel != nil,open:turns.open(at:now),warm:plainOK,other:Turns.rival(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "")) }
         else if f.listening && now-hintAt<4 { f.hint=hint }
-        if agent.state == .thinking { f.asking="Thinking"; f.assistant=agent.assistant; f.slow=SubscriptionClient.isSlow(now-agent.since) }
+        // The bar names the work, not riftdrive's own state: the task in hand, then what is done for it. A password that was said is not put up there.
+        if agent.busy, !agent.light { let g=book.errand?.goal ?? agent.asked; f.task=Secrets.found(g) ? "" : DiveFace.short(g) }
+        if agent.state == .thinking { f.asking=agent.light ? "Checking if that was for me" : "Working"; f.assistant=agent.assistant; f.slow=SubscriptionClient.isSlow(now-agent.since) }
         f.looking = agent.state == .looking ? (agent.working.isEmpty ? "the app in front" : agent.working) : ""; f.acting = agent.state == .acting; f.yielding = agent.yielding; f.doing = f.acting ? agent.working : ""; f.yourTurn = agent.busy && agent.state == .waiting
         if case .paused = agent.card { f.paused=true }
         f.connecting=remoteBusy && agent.state != .thinking
