@@ -34,7 +34,7 @@ struct Turns {
         let rest=String(raw[m.upperBound...]); if ["is","s","was","are","has","does","did","says","said"].contains(Turns.words(rest).first ?? "") { return nil }   // about it, not to it
         return Turns.isRequest(Turns.words(rest),busy:busy) ? rest : nil
     }
-    enum Decision: Equatable { case ignore, summoned, stop, ask(String), unsure(String), more }   // more: clearly unfinished, waiting for the rest
+    enum Decision: Equatable { case ignore, summoned, stop, ask(String), unsure(String), more; var taken:Decision { if case .unsure(let s)=self { return .ask(s) }; return self } }   // more: clearly unfinished, waiting for the rest
 
     /// began: when the phrase started, so a long sentence is not judged by when it ended.
     mutating func hear(_ text:String, began:Double?=nil, at time:Double) -> Decision {
@@ -90,23 +90,57 @@ struct Turns {
     /// `alone`: nobody else as loud has said anything lately, see OwnLevel. It matters only while `loud` is nil, when the owner's level is not known.
     /// `other`: another assistant is the app in front, see `rival`.
     /// `familiar`: as loud as the owner was in an earlier Talk, see OwnLevel. It counts like the time right after Talk, and only while `loud` is nil.
-    mutating func sort(_ text:String, began:Double, at time:Double, loud:Double?, busy:Bool, card:Bool,crowded:Bool = false,about:About? = nil,since:Double? = nil,around:Bool = false,alone:Bool = true,other:Bool = false,learning:Bool = false,familiar:Bool = false) -> Decision {
-        let d=judge(text,began:began,at:time,loud:loud,busy:busy,card:card,crowded:crowded,about:about,since:since,around:around,alone:alone || (loud==nil && familiar),other:other,familiar:loud==nil && familiar); prompts=false
-        if case .ask=d { askedText=""; asks=0 }
+    mutating func sort(_ text:String, began:Double, at time:Double, loud:Double?, busy:Bool, card:Bool,crowded:Bool = false,about:About? = nil,since:Double? = nil,around:Bool = false,alone:Bool = true,other:Bool = false,learning:Bool = false,familiar:Bool = false,guess:Bool = false) -> Decision {
+        guessed=false
+        let d=judge(text,began:began,at:time,loud:loud,busy:busy,card:card,crowded:crowded,about:about,since:since,around:around,alone:alone || (loud==nil && familiar),other:other,familiar:loud==nil && familiar); prompts=false; missed=false
+        if case .ask=d { askedText=""; asks=0; heldAt = -1000 }
         guard case .unsure=d, !checks else { return d }
+        // "Others keep talking" counted every word that was heard, also a television clearly quieter than the owner and the owner's own words that were held
+        // back. With a television on it was always true, so nothing was asked, nothing was said on the bar and nothing was judged. Now it is the
+        // loudness that tells: nobody else about as loud as this voice has been talking, see OwnLevel.alone.
+        let noisy = around && !(alone && (loud ?? -100) >= Turns.close)
+        // Long talk from close by, or words only people say to each other: the owner is talking to somebody else. For a while nothing is guessed.
+        let said=Turns.words(text), personal=why=="sounds like for a person" && !About.softly(said)
+        if (loud ?? -100) >= Turns.close, said.count>Turns.longest || personal { elseAt=time }
+        // Without the name, in a conversation or up to half an hour after the last reply: the assistant is asked whether it was meant for it, without the
+        // screen, instead of dropping the words. Only the owner's own loudness, a short sentence, nobody else talking, no question on screen.
+        // Not held up by a running task: it is asked about when the task is over. Nor by "he" or "I said", which the owner says as often as a film does.
+        // A little quieter than usual counts only as the louder voice of two: with a quieter television running it is known which one the owner is. In a
+        // quiet room a voice 5 dB down may as well be a television alone.
+        let floor = around && alone ? Turns.close : Turns.closest
+        if guess, !card, !other, !crowded, !noisy, alone, (loud ?? -100) >= floor, (2...Turns.longest).contains(said.count), !Turns.broadcast(said), !Turns.room(said),
+           let since, since < Turns.long, time-elseAt > Turns.elseLife, why=="plain statement" || (why=="sounds like for a person" && !personal) { guessed=true; askedText=""; asks=0; heldAt = -1000; return d.taken }
         // Asking "was that for me?" after every sentence somebody says is noise. A request or an answer always gets the question. A plain sentence
         // gets it once a minute, so the owner is not left without a sign, and never while they talk to another assistant.
         let w=Turns.words(text), plain=Turns.shape(w,busy:busy)==0 && !(card && Turns.answer(w) != nil)
         // While it is not learned how loud the owner is, every sentence held back gets the question, because a "yes" is what teaches it. Six times at most,
         // then once a minute again, and not while others keep talking.
         let eager = learning && !around && !crowded && asks<Turns.mostAsks && time-plainAt>=Turns.askEvery
-        prompts = !plain || (!card && !other && (eager || time-plainAt>=Turns.plainEvery)); if prompts, plain, eager { asks += 1 }
+        // The owner's own loudness, nobody else talking, and the second short sentence in a row that was held back: somebody is trying again. Three questions
+        // at most until something is taken, then once a minute again.
+        let close = !noisy && !crowded && !other && w.count<=25 && (loud ?? -100) >= Turns.closest
+        let retry = close && time-heldAt<=Turns.retryLife && asks<Turns.mostRetries && time-plainAt>=Turns.askEvery
+        prompts = !plain || (!card && !other && (eager || retry || time-plainAt>=Turns.plainEvery)); if prompts, plain, eager || retry { asks += 1 }
+        // Everything else held back from close by gets a line on the bar. It asks nothing, a "yes" to it takes nothing, and it is not shown while others
+        // keep talking. Without it the bar went on saying "just talk" while the owner's words were dropped, and he spoke louder and louder.
+        missed = !prompts && !card && !noisy && !crowded && (loud.map { $0 >= Turns.close } ?? true)
+        if close { heldAt=time }
         if prompts { askedText=unsureText; askedAt=time; if plain { plainAt=time } }
         return d
     }
     /// True when the phrase just held back is worth the question on screen. Only then does a "yes" take it, and it takes that phrase, not a later one.
     private(set) var prompts=false
-    private var askedText="", askedAt = -100.0, plainAt = -1000.0, asks=0
+    /// Taken only so that the assistant can judge it, see above. No loudness is learned from it.
+    private(set) var guessed=false
+    private var elseAt = -1000.0
+    static let long = 1800.0, elseLife = 90.0, longest = 60
+    /// The assistant said it was for somebody else. Not asked again at once: each time costs a request.
+    mutating func notMine(at time:Double) { elseAt=time }
+    func guesses(at time:Double) -> Bool { time-elseAt > Turns.elseLife }
+    /// Held back without that question. The bar says so.
+    private(set) var missed=false
+    private var askedText="", askedAt = -100.0, plainAt = -1000.0, asks=0, heldAt = -1000.0
+    static let retryLife = 20.0, mostRetries = 3
     static let mostAsks = 6, askEvery = 5.0
     static let plainEvery = 60.0
     /// Another assistant the owner may be speaking to.
@@ -118,13 +152,16 @@ struct Turns {
     static func micCheck(_ said:[String]) -> Bool { said.count<=14 && said.joined(separator:" ").range(of:micWords,options:.regularExpression) != nil }
     private static let micWords:String = {
         let name="(rift ?drive|riff ?drive|rift ?dive|open ?dive)", count="( (testing|one|two|three|1|2|3|123))*"
-        let part="(testing\(count)( (the |my |your |this )?(\(name) )?(mic|mike|microphone)| \(name))?( here| again)?|mic (check|test)\(count)|(can|could|do|did) you (still )?hear me( now| okay| at all)?|why (can|could|do|don|won) (t )?you (not )?(still )?hear me( now| at all)?|are you (there|listening|hearing me))"
+        let part="(testing\(count)( (the |my |your |this )?(\(name) )?(mic|mike|microphone)| \(name))?( here| again)?|mic (check|test)\(count)|(can|could|do|did) you (still )?hear me( now| okay| at all)?|why (can|could|do|don|won) (t )?you (not )?(still )?hear me( now| at all)?|are you (there|listening|hearing me)|you ((re|are) not|aren t) (answering|responding|listening|hearing)( to)?( me)?)"
         return "^((hey|hi|hello|ok|okay|so|um|uh|well|yo|dude|bro|man|\(name)) )*\(part)( (and )?\(part))*( (please|dude|bro|man|\(name)))*$"
     }()
     /// What the bar says to that. While the owner's level is not known, the name is what always works, and it teaches the level.
-    static func heardYou(known:Bool) -> String { known ? "yes, I can hear you. Go ahead" : "yes, I can hear you. Start with “riftdrive”" }
+    /// `ready`: a plain sentence would be taken now. "Go ahead" was wrong three minutes after the last reply.
+    static func heardYou(known:Bool,ready:Bool = true) -> String { known && ready ? "yes, I can hear you. Go ahead" : "yes, I can hear you. Start with “riftdrive”" }
     /// What the bar says while it listens. "Just talk" was wrong once the time after Talk had passed and the owner's level was still not known.
-    static func idleHint(known:Bool,open:Bool) -> String { known || open ? "just talk" : "start with “riftdrive”" }
+    /// The same with the level known: three minutes after the last reply a plain sentence is held back, and while another assistant is in front as well.
+    static func idleHint(known:Bool,open:Bool,warm:Bool = true,other:Bool = false) -> String { other ? "start with “riftdrive”" : open || (known && warm) ? "just talk" : known ? "ask me, or start with “riftdrive”" : "start with “riftdrive”" }
+    static func missedHint(other:Bool) -> String { other ? "heard you. Another assistant is in front, so start with “riftdrive”" : "heard you, but not taken. Start with “riftdrive”" }
     private mutating func judge(_ text:String, began:Double, at time:Double, loud:Double?, busy:Bool, card:Bool,crowded:Bool,about:About?,since:Double?,around:Bool,alone:Bool,other:Bool,familiar:Bool) -> Decision {
         why=""; checks=false
         var raw=text.trimmingCharacters(in:.whitespacesAndNewlines), said=Turns.words(raw)
@@ -617,6 +654,12 @@ struct About {
     init(request:String,reply:String,app:String) { words=About.stems(Turns.words(request+" "+reply+" "+app)); asked=reply.trimmingCharacters(in:.whitespaces).hasSuffix("?") }
     /// Said to a person: things only people do, family, the phone, objects in the room.
     static let person = #"\b(are you (coming|going|taking|getting|on|still|ready|home|done|ok|okay|sure|free|busy|hungry|there)|(did|do|were|have) you (ever|get|sign|eat|see|hear|feed|call|bring|take|remember|know|want|need|like|still|have|lock|leave|pick|pack)|can you (hear|see) me|hear me|pick (me|you|him|her|them|us) up|call(ing)? you( back)?|call me|talk to you|your (mom|mum|mother|dad|dads|father|sister|brother|wife|husband|kids?|coat|shoes|keys|chair|elbow|glasses|turn|food|dinner|lunch|bag|jacket|phone|hands?)|(pass|hand|bring|grab|get) me|hang on|hold on|hold the|wait for me|come here|come on|sit down|be right (there|back)|see you|love you|thanks for|thank you|good (night|morning)|bye|on my way|in the (fridge|oven|kitchen|car|garage|drawer|sink)|(ask|tell) (her|him|them|your|the kids|the crew|mum|mom|dad)|i thought you|you (guys|two)|you ('re|re|are) (late|early|right|kidding))\b"#
+    /// Of these, what people also say to an assistant: "do you remember the other file", "I thought you sent it", "hold on". Nothing else of `person` may be in it.
+    static let soft = #"\b(are you (still|ready|done|sure)|(did|do|were|have) you (get|see|remember|know|want|need|still|have)|hang on|hold on|come on|i thought you|you ('re|re|are) (late|right|kidding))\b"#
+    static func softly(_ said:[String]) -> Bool {
+        let s=said.joined(separator:" "), rest=s.replacingOccurrences(of:soft,with:" ",options:.regularExpression)
+        return rest != s && rest.range(of:person,options:.regularExpression) == nil && rest.range(of:home,options:.regularExpression) == nil
+    }
     /// Family and meals. They hold back a plain sentence, not a request: "schedule dinner with my wife" is work.
     static let home = #"\b((for|with|to|at) (your|my) (mom|mum|mother|dad|father|sister|brother|wife|husband|kids?|son|daughter|boss|friend|neighbou?r)|dinner|lunch)\b"#
     static func homely(_ said:[String]) -> Bool { said.joined(separator:" ").range(of:home,options:.regularExpression) != nil }

@@ -2,6 +2,16 @@
 
 Newest first. The full notes of each version, with what was tested, are in [docs/releases](docs/releases).
 
+## 0.23.11
+What changed since 0.23.10. First published as 0.23.11 test 4, the same file:
+- Needs the name "riftdrive" less: for half an hour after a reply it asks your AI model whether a sentence without the name was meant for it. A television clearly quieter than you does not get in the way.
+- Asks for the same permission once. A "yes" counts for the rest of that task, also without the name.
+- Knows open tasks from the last two weeks, also after a restart. Quitting or sleep no longer ends a task.
+- New menu line, off at first: *Tasks > Go On While I Am Away*.
+- The bar names the task and what is being done for it. "Listening" and "Thinking" are gone; "Slow connection" after 6 seconds without an answer.
+- The bar says so when it hears you but holds your words back, and asks sooner when you try again. "You're not answering me" gets an answer on the bar.
+- Some of what is said near the Mac goes to your AI model to be judged. *Stricter While Others Talk* turns that off.
+
 ## 0.23.10
 What changed since 0.23.9. First published as 0.23.10 test 1, the same file:
 - Remembers how loud you are after Stop and after quitting, for each microphone.
