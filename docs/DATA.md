@@ -1,6 +1,6 @@
 # Privacy: what leaves your Mac
 
-This describes riftdrive 0.23.10. It follows [riftdrive.com/privacy](https://www.riftdrive.com/privacy), which was written for 0.23.6. New since then: Check for Updates asks GitHub, lines from older conversations can go along with a request, and riftdrive can read its own menu and the menu bar.
+This describes riftdrive 0.23.11 test 3. It follows [riftdrive.com/privacy](https://www.riftdrive.com/privacy), which was written for 0.23.6. New since then: Check for Updates asks GitHub, lines from older conversations can go along with a request, words without the name can go to your AI model to ask whether they were meant for riftdrive, and riftdrive can read its own menu and the menu bar.
 
 - riftdrive works on your Mac. **We do not receive your requests, your screen, your memories or your keys.** There is no tracking.
 - **The AI company you choose does receive text from you**, and more of it than just your question.
@@ -14,6 +14,10 @@ This describes riftdrive 0.23.10. It follows [riftdrive.com/privacy](https://www
 
 Your words, the conversation, the task list, memories, skills and learning work the same way in all three. **Words the microphone picked up by mistake, from a TV or another person, can go along as if you had said them.**
 
+**Words without the name.** In the half hour after a reply, a short sentence about as loud as you, that may not be meant for riftdrive, goes to your AI model to ask whether it was. This conversation goes along, your screen does not. If it was not for riftdrive, it is not kept here. What the AI company keeps is up to its terms. *Stricter While Others Talk* turns this off, but then it also misses more of your requests.
+
+**While you are away.** If you turn on *Tasks > Go On While I Am Away*, riftdrive reads your screen and sends its text, as in any task, while you are not there. It is off at first.
+
 ## What goes to the AI model with each request
 One task can take many requests.
 
@@ -23,7 +27,7 @@ One task can take many requests.
 | This conversation, older parts shortened | About 48,000 characters |
 | The end of the conversation before, if it was with the same AI model within a day | About 12,000 characters |
 | Up to eight lines from older conversations with the same AI model, when words match your request. After *New Task* only when you ask about one, such as "last time". Off with *Memory > Send Along With Requests* | About 4,000 characters |
-| A list of your tasks and how far each one got | The last six, and up to six older ones that are still open |
+| A list of your tasks and how far each one got | The last six, and up to six older ones that are still open. Also up to eight open ones from older conversations with the same AI model, from the last two weeks. After *New Task* only when you ask what is open. Off with *Memory > Send Along With Requests* |
 | In your apps: text and controls of the front window, its title and web address, and the names of open apps | About 24,000 characters, and 20 app names |
 | Text from earlier screens of the same task | About 14,000 characters, from up to six pages |
 | Your saved memories, the matching ones first | About 12,000 characters |

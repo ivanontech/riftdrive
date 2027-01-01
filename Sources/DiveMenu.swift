@@ -8,7 +8,7 @@ import Cocoa
 struct DiveMenuFacts {
     var useGrok = false, grok = 0, spend = "", reads = false, keyed: KeyMaker?, keyReady: Set<KeyMaker> = [], keyModel: [KeyMaker: String] = [:]
     var claude = "", draft = false, watching = false, screenBusy = false, live = false, working = false, voiceDetail = "", movie = false
-    var handsFree = false, mode = 0, readAny = false, tone = 0, model = "", used = "", useGPT = false, stricter = false, isolate = false, useOwn = false, ownModel = "", ownPlace = "", ownControl = false, replySize = 18.0, replyBack = 0, gpt = OpenAIClient.State.off, gptEmail = "", gptModels: [OpenAIRules.Model] = [], gptModel = "", tasks: [(id: Int, title: String, current: Bool)] = [], keeping = false, routines: [String] = [], sharing = false, remembered = 0
+    var handsFree = false, mode = 0, readAny = false, tone = 0, model = "", used = "", useGPT = false, stricter = false, isolate = false, useOwn = false, ownModel = "", ownPlace = "", ownControl = false, replySize = 18.0, replyBack = 0, gpt = OpenAIClient.State.off, gptEmail = "", gptModels: [OpenAIRules.Model] = [], gptModel = "", tasks: [(id: Int, title: String, current: Bool)] = [], keeping = false, away = false, awayWords = "", routines: [String] = [], sharing = false, remembered = 0
     /// Claude through Claude Code is the one in use.
     var plain: Bool { !useGPT && !useOwn && !useGrok && keyed == nil }
 }
@@ -16,7 +16,7 @@ struct DiveMenuFacts {
     var facts: () -> DiveMenuFacts
     var watch, record: (ScreenScope) -> Void
     var showLog, deleteLog: () -> Void
-    var write, useDraft, handsFree, read, showMovie, history, memory, mind, newTask, keepTasks, forgetTask, forgetAll, erase, connection, setup: () -> Void
+    var write, useDraft, handsFree, read, showMovie, history, memory, mind, newTask, keepTasks, away, forgetTask, forgetAll, erase, connection, setup: () -> Void
     var runRoutine: (String) -> Void
     var openTask: (Int) -> Void
     var model: (String) -> Void
@@ -127,6 +127,7 @@ struct DiveMenuFacts {
             if !f.tasks.isEmpty { s.addItem(.separator()) }
             add("Review Conversations…", to: s, host.memory)
             add("Keep Tasks After Quitting", tick: f.keeping, to: s, host.keepTasks)
+            add("Go On While I Am Away", tick: f.away, to: s, host.away).subtitle = f.awayWords
             s.addItem(.separator())
             add("Erase Typed Text and Drafts", on: !f.live, to: s, host.erase)
             add("Forget This Task", on: !f.live, to: s, host.forgetTask)

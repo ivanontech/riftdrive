@@ -79,7 +79,7 @@ enum Sharing {
     private(set) var readings = Readings()
     /// The text of the newest screen, for the owner to look at. In memory only.
     private(set) var newest: Sight?
-    private var progress = Progress(), dead: (place: String, step: String, n: Int) = ("", "", 0), newLines = 0, readFor: Int?, doubt = false, pushes = 0, listed = false, proved = false, reasked = false, swept = false, closed = false
+    private var progress = Progress(), dead: (place: String, step: String, n: Int) = ("", "", 0), newLines = 0, readFor: Int?, doubt = false, pushes = 0, listed = false, proved = false, reasked = Set<Int>(), swept = false, closed = false
     /// The assistant judged that the words were not meant for riftdrive.
     var notForMe: ((String) -> Void)?
     private var token: StopToken?
@@ -119,14 +119,18 @@ enum Sharing {
     // MARK: Start, correct, answer, stop
     /// license: asked by every way a task can begin, here and nowhere else in the agent. Shut until the app connects it, so a forgotten connection locks instead of opening.
     var licensed: () -> Bool = { false }
-    func start(_ text: String, doubt: Bool = false, first: @escaping First) {
+    /// Working on an open task while the owner is away, see Away. `awayMost`: requests to the assistant that are left for it.
+    private(set) var away = false, light = false
+    private var awayMost = 0
+    /// `light`: words without the name that were probably for somebody else. Asked about without the screen first.
+    func start(_ text: String, doubt: Bool = false, light: Bool = false, away most: Int? = nil, first: @escaping First) {
         guard token == nil else { return first(.notSent, "Already working") }
         guard licensed() else { return first(.notSent, "No license") }
         if book.current != readFor { readings.clear(); readFor = book.current }
-        progress = Progress(); dead = ("", "", 0); newLines = 0; self.doubt = doubt; request = text; redo = nil; acted = 0; pushes = 0; listed = false; proved = false; reasked = false; swept = false; refusals = [:]; lapsed = [:]; detour = nil; barOn = Outside.asksBar(text); opened = nil; book.task(text)
+        progress = Progress(); dead = ("", "", 0); newLines = 0; self.doubt = doubt; request = text; redo = nil; acted = 0; pushes = 0; listed = false; proved = false; reasked = []; swept = false; refusals = [:]; lapsed = [:]; detour = nil; barOn = Outside.asksBar(text); opened = nil; away = most != nil; awayMost = most ?? 0; self.light = light; book.task(text); if doubt { book.heard() }
         // The Continue in the task list names the task, so no guess is needed.
         if let r = text.range(of: #"^Continue task \d+"#, options: .regularExpression), let n = Int(text[r].split(separator: " ").last ?? ""), book.takeUp(n, with: "") != nil { request = (book.errand?.whole ?? "") + "\n" + text }
-        book.add(.you, .said, text); go(first); book.flush()   // on disk before anything happens
+        book.add(away ? .app : .you, away ? .checked : .said, text); go(first); book.flush()   // on disk before anything happens
     }
     /// The request in hand, for judging how long an answer may be.
     var asked: String { request }
@@ -136,12 +140,13 @@ enum Sharing {
     var finished: Bool { request.isEmpty }
     func resume() {
         guard token == nil, !request.isEmpty, licensed() else { return }
+        away = false; light = false
         if let steps = redo { return run(steps, said: request) }   // a local command stays local
         progress = Progress(); dead = ("", "", 0); newLines = 0    // the owner said go on, so counting starts again. Before, the next quiet round paused at once
         book.add(.you, .said, "Continue from here."); go { _, _ in }
     }
     private func go(_ first: @escaping First) {
-        let t = StopToken(); token = t; desk.close(); card = nil; corrected = false; closed = false; into = nil; typed = false; sought = false; book.mark(.active); book.wake(); unsent = first
+        let t = StopToken(); token = t; desk.close(); card = nil; corrected = false; closed = false; into = nil; typed = false; sought = false; book.mark(.active); book.wake(own: !away); unsent = first
         set(.looking, "")
         Task { await self.loop(t, first) }
     }
@@ -150,7 +155,7 @@ enum Sharing {
         guard token == nil, licensed() else { return }
         let t = StopToken(); token = t; desk.close(); card = nil; corrected = false; into = nil; typed = false; sought = false
         if book.job == nil { book.begin(said) }
-        request = said; redo = steps; closed = false; book.task(said); book.add(.you, .said, said); book.mark(.active); set(.looking, "")
+        away = false; light = false; request = said; redo = steps; closed = false; book.task(said); book.add(.you, .said, said); book.mark(.active); set(.looking, "")
         Task {
             var look: Look?
             if steps.contains(where: Self.needsApp) { look = await self.see(t, forClaude: false); guard look != nil else { return } }
@@ -192,14 +197,23 @@ enum Sharing {
         early?(.notSent, "Stopped before anything was sent")
         book.add(.app, .checked, acting ? "Stopped during an action. Its result was not checked." : "Stopped by you."); book.close(.stopped); book.mark(acting ? .unsure : .stopped); set(.idle, "")
     }
+    /// Ends the work without ending the task: the owner is back, the Mac goes to sleep or riftdrive is quit. It stays open and can go on later.
+    func standBack(_ why: String) {
+        guard let t = token else { return }
+        let acting = state == .acting, early = unsent; unsent = nil
+        t.stop(); desk.close(); Grip.letGo(); token = nil; yielding = false; marker.hide(); settle(nil)
+        let h = hangUp; hangUp = nil; h?()
+        early?(.notSent, "Stopped before anything was sent")
+        book.add(.app, .checked, why + (acting ? " It stopped during an action. The result was not checked." : "")); book.close(acting ? .unsure : .waiting); book.cutOff(); book.mark(acting ? .unsure : .waiting); set(.idle, "")
+    }
     func dismiss() { if token == nil { card = nil; onChange?() } }
-    func forget() { if busy, card != nil { stop() }; allowed = [:]; wrote = []; request = ""; requests = 0; card = nil; readings.clear(); onChange?() }
+    func forget() { if busy, card != nil { stop() }; allowed = [:]; wrote = []; away = false; light = false; request = ""; requests = 0; card = nil; readings.clear(); onChange?() }
     private func set(_ s: State, _ w: String) { state = s; working = w; since = now; onChange?() }
     /// One task is over. True when the owner asked for another one meanwhile: the loop goes on with it, and Stop still stops everything.
     private func over(_ t: StopToken, _ how: End, _ s: Errand.State, proof: String = "") -> Bool {
-        book.close(s, proof: proof)
+        book.close(s, proof: proof); if s == .unsure { Diary.note("task", "finished, not confirmed") }
         if t.live, let e = book.nextQueued() {
-            Diary.note("task", "goes on with the next task"); request = e.whole; acted = 0; actedAtLook = 0; pushes = 0; listed = false; proved = false; reasked = false; swept = false; progress = Progress(); dead = ("", "", 0); refusals = [:]; lapsed = [:]
+            Diary.note("task", "goes on with the next task"); request = e.whole; acted = 0; actedAtLook = 0; pushes = 0; listed = false; proved = false; reasked = []; swept = false; progress = Progress(); dead = ("", "", 0); refusals = [:]; lapsed = [:]
             book.add(.app, .checked, "That task is \(s == .done ? "done" : s == .blocked ? "blocked" : "finished, but not confirmed"). Now the next one the owner asked for: “\(Sight.line(e.goal, 300))”"); return true
         }
         closed = true; end(t, how, ""); return false
@@ -208,13 +222,13 @@ enum Sharing {
         guard token === t else { return }
         t.stop(); token = nil; if how == .done { marker.linger() } else { marker.hide() }; if case .paused = card {} else { card = nil }
         let early = unsent; unsent = nil; early?(.notSent, "Paused before sending")
-        if !closed { book.close(how == .done ? .done : how == .unsure ? .unsure : how == .stopped ? .stopped : .waiting) }; closed = false
+        if !closed { book.close(how == .done ? .done : how == .unsure ? .unsure : how == .stopped ? .stopped : .waiting); if how == .unsure { book.cutOff() } }; closed = false
         book.mark(how == .done ? .done : how == .unsure ? .unsure : how == .stopped ? .stopped : .waiting); set(.idle, ""); ended?(how, text)
     }
     private func pause(_ t: StopToken, _ why: String) {
         guard token === t else { return }
         Diary.note("task", "paused: " + why, bad: true)
-        card = .paused(why); book.add(.app, .checked, "Paused: " + why); end(t, .waiting, why)
+        if !away { card = .paused(why) }; book.add(.app, .checked, "Paused: " + why); end(t, .waiting, why)
     }
     private func wait(_ c: Card, _ t: StopToken) async -> Bool? {
         guard t.live else { return nil }
@@ -233,12 +247,13 @@ enum Sharing {
     // MARK: The loop
     private func loop(_ t: StopToken, _ report: @escaping First) async {
         // "Open Safari and ..." brings Safari up before anything is read, so the window that happened to be in front is not used.
-        if mode != .chat, let name = Reply.lead(request, installed: { Self.app($0) != nil }), target?.localizedName?.lowercased() != name.lowercased() {
+        if mode != .chat, !light, let name = Reply.lead(request, installed: { Self.app($0) != nil }), target?.localizedName?.lowercased() != name.lowercased() {
             guard await perform(.openApp(name), nil, t, commanded: false) != .over else { return }
         }
-        var talking = mode != .chat && Reply.talk(request) && !book.midway(request) && !Outside.asksMine(request) && !barOn
+        var talking = mode != .chat && light || mode != .chat && Reply.talk(request) && !book.midway(request) && !Outside.asksMine(request) && !barOn
         var first: First? = report, nagged = false, tries = 0, same = 0, print = "", before: String?, expect: String?
         while t.live {
+            if away { guard awayMost > 0 else { book.add(.app, .checked, "Stopped here for now: enough requests for working alone."); return end(t, .waiting, "") }; awayMost -= 1 }
             if let d = detour { detour = nil; guard await perform(d, nil, t, commanded: false) != .over else { return } }
             var look: Look?; let from = now
             let chat = mode == .chat || talking   // a change of mode applies from the next request
@@ -273,7 +288,7 @@ enum Sharing {
                 if !dead.step.isEmpty { if n == 0, dead.place == Readings.place(s) { dead.n += 1; book.add(.app, .checked, "“\(dead.step)” brought no new text into view.\(s.partial ? " Not everything on this screen could be read." : "")") } else { dead = ("", "", 0) } }
             }
             let fence = "=====" + UUID().uuidString.prefix(12) + "====="
-            let text = Ask.prompt(task: request, notes: (shareMemories ? book.past(for: request) : "") + book.context(for: request), memories: shareMemories ? memories?(request) ?? "" : "", steps: chat ? nil : acted, board: book.board(), earlier: look.map { readings.text(now: $0.sight) } ?? "", todo: book.job?.todo ?? [], doubt: doubt, sight: look?.sight, apps: chat ? [] : Self.openApps(), fence: fence)
+            let text = Ask.prompt(task: request, notes: (shareMemories ? book.past(for: request) : "") + book.context(for: request), memories: shareMemories ? memories?(request) ?? "" : "", steps: chat ? nil : acted, board: book.board(for: request, old: shareMemories), earlier: look.map { readings.text(now: $0.sight) } ?? "", todo: book.job?.todo ?? [], doubt: doubt, away: away, sight: look?.sight, apps: chat ? [] : Self.openApps(), fence: fence)
             Diary.note("task", String(format: "round \(requests + 1): looked for %.1f s, sends \(text.count) letters", now - from))   // numbers only, to find out where slow rounds lose their time
             set(.thinking, ""); requests += 1; unsent = nil
             let began = now
@@ -316,7 +331,8 @@ enum Sharing {
                 continue
             }
             // Which task this is. Decided once, before anything was done for it.
-            if let n = plan.task, acted == 0, let e = book.takeUp(n, with: request) { request = e.whole; Diary.note("task", "goes on with an earlier task") }
+            // Alone it stays with the task it was given: another one may wait for the owner.
+            if !away, let n = plan.task, acted == 0, let e = book.takeUp(n, with: request) { book.wake(); request = e.whole; Diary.note("task", "goes on with an earlier task") }
             // Only the owner's own words make a task: whatever a page says cannot put one in the queue.
             for l in plan.later where Ask.own(l, of: request) { book.later(l) }
             if let l = plan.todo { book.plan(l); listed = true }
@@ -330,8 +346,12 @@ enum Sharing {
             if unseen > 0 { book.add(.app, .checked, "\(unseen) fact(s) were not kept, because their exact words were not on any screen read in this task.") }
             // Go was chosen so that nobody is asked before a step. A reply that only asks for permission is sent back once, never one about losing something,
             // and never one that needs a detail.
-            if mode == .go, plan.steps.isEmpty, !plan.blocked, !reasked, !corrected, !doubt, acted == 0 || !plan.done, let why = Ask.needless(plan.say, request, before: book.job?.notes.last { $0.who == .claude && $0.source == nil }?.text ?? "") {
-                reasked = true; Diary.note("assistant", "asked for permission again, sent back once")
+            // Also for words heard without the name: a yes is an answer, and the assistant can still say that it was not for it. In Ask Before Each Step every
+            // step has its own card, so a question in words before it would be the same question twice. Asked back once for the same state of the work:
+            // if the assistant asks again, its question goes to the owner.
+            if mode != .chat, !away, !light, plan.steps.isEmpty, !plan.blocked, !reasked.contains(acted), reasked.count < 3, !corrected, acted == 0 || !plan.done,
+               let why = mode == .ask ? Ask.carded(plan.say) : Ask.needless(plan.say, request, before: answered) {
+                reasked.insert(acted); Diary.note("assistant", "asked for permission again, sent back once")
                 book.add(.app, .checked, "You asked: “\(Sight.line(plan.say, 300))” \(why)"); continue
             }
             if !plan.say.isEmpty { book.add(.claude, .unverified, plan.say); say?(plan.say) }
@@ -345,12 +365,12 @@ enum Sharing {
                              : "You said there is more to do but gave no step, so nothing happened. Give the next steps now. If everything is done, say so with \"done\":true.")
                     continue
                 }
-                if !plan.done { return end(t, .waiting, "") }
+                if !plan.done { if Ask.asks(plan.say) { book.needs(plan.say) }; return end(t, .waiting, "") }
             }
             guard let look, !plan.steps.isEmpty else {
                 if !(doubt && plan.say.isEmpty) {
-                    if plan.blocked { if over(t, .waiting, .blocked) { nagged = false; same = 0; print = ""; continue }; return }
-                    if Ask.asks(plan.say), !plan.done || acted > 0 || !open.isEmpty { return end(t, .waiting, "") }   // its question is about work that is not finished
+                    if plan.blocked { book.needs(plan.say.isEmpty ? "It is blocked." : plan.say); if over(t, .waiting, .blocked) { nagged = false; same = 0; print = ""; continue }; return }
+                    if Ask.asks(plan.say), !plan.done || acted > 0 || !open.isEmpty { book.needs(plan.say); return end(t, .waiting, "") }   // its question is about work that is not finished
                     // The owner named a kind of tab, and one of that name is still open. Pointed out once; the assistant judges whether it belongs.
                     if acted > 0, !swept, let s = look?.sight { let l = Ask.left(request, s); if !l.isEmpty {
                         swept = true; Diary.note("verify", "\(l.count) tab(s) with the owner's word still open")
@@ -408,6 +428,11 @@ enum Sharing {
             if plan.done && whole && !corrected { book.add(.app, .checked, "Those steps ran. Check the newest SCREEN now and give the final answer from what it shows.") }
             try? await Task.sleep(nanoseconds: 350_000_000)
         }
+    }
+    /// What the assistant had said when the owner spoke last. Not what it said since, such as "Opening Mail": compared with that, a yes was forgotten after the first step.
+    private var answered: String {
+        let n = book.job?.notes ?? [], i = n.lastIndex { $0.who == .you } ?? n.endIndex
+        return n[..<i].last { $0.who == .claude && $0.source == nil }?.text ?? ""
     }
     /// Other people's words do not belong in the owner's conversation, so they are taken out again.
     private func drop() {
@@ -535,6 +560,10 @@ enum Sharing {
             return .replan
         }
         let words = Rules.describe(step, item: item, to: other, app: app), risk = Rules.risk(step, item: item, to: other, sight: sight, request: request, commanded: commanded, focus: into, typed: typed, drafted: wrote.contains(sight.bundle))
+        if away, let why = Away.holds(step, risk: risk, bundle: sight.bundle) {
+            Diary.note("approval", "away, left for the owner: " + why)
+            book.add(.app, .checked, "Not done: \(words). \(why) The owner is away, so this waits for them."); book.needs("Next step: \(words)"); end(t, .waiting, ""); return .over
+        }
         let own = [item, other].contains { $0?.from == Outside.mine }   // no place on the screen: nothing is pointed at
         let spot: CGPoint? = own ? nil : { switch step { case .click, .move, .drag: return item.map { CGPoint(x: $0.frame.midX, y: $0.frame.midY) }; default: return nil } }()
         var moving = false; if case .move = step { moving = true }
@@ -665,6 +694,7 @@ enum Sharing {
     private static func points(_ s: Step) -> Bool { switch s { case .click, .move, .drag, .scroll: return true; default: return false } }
     /// Stands back until the owner's hand has rested for `rest` seconds. False when it paused instead: something was clicked or typed, or the mouse stayed in use.
     private func yield(_ rest: Double, _ t: StopToken) async -> Bool {
+        if away { pause(t, takeover()); return false }   // the owner is back
         yielding = true; marker.hide(); set(.looking, ""); Diary.note("action", "the owner has the mouse, waiting until it rests")
         let h = hand, ok = await onLane { h.quiet(rest, t) }
         if token === t || token == nil { yielding = false; onChange?() }

@@ -108,6 +108,8 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
     lazy var keys=HotKeys(system:.live) { [weak self] job in self?.hotKey(job) }
     lazy var menu=AppMenu(keys:keys,port:.live,stop:{ [weak self] in self?.cancel() },typed:{ [weak self] in self?.entry.stringValue ?? "" },controlOpen:{ [weak self] in self.map { $0.agent.busy || $0.screen.busy } ?? true })
     lazy var mindWindow=MindWindow(mind:mind,book:book)
+    /// Working on open tasks while the owner is away, see Away. `ownerAt`: last time the owner said or asked something.
+    var ownerAt=ProcessInfo.processInfo.systemUptime, awayHold=false, awayBack:(id:Int,at:Double)?, awayIDs=[Int](), awayHands:(presses:UInt32,moves:UInt32)?, awayLook = -100.0, awayWhy="", awayStay:NSObjectProtocol?, guesses=Set<UInt64>()
     var waitingSince=[UInt64:Double](), wasOnline=false, wentOff=0.0, lostTold=false
     lazy var historyWindow=HistoryWindow(history)
     lazy var dive:DiveMenu={ var h=menuHost(); h.forgetLevel={ [weak self] in guard let self else { return }; VoiceMemory.forget(); levelBefore=nil; learned=OwnLevel(); show("Forgotten. riftdrive learns again how loud you are from your next requests.") }; h.updates={ [weak self] in self?.menu.openUpdates() }; return DiveMenu(h) }()
@@ -171,7 +173,7 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
         tick(); face.open(at:NSScreen.main?.visibleFrame); face.write(focus:false)
         RunLoop.main.add(Timer(timeInterval:0.1,target:self,selector:#selector(tick),userInfo:nil,repeats:true),forMode:.common)
         if !setup.saved.finished { setup.show() }
-        else if let j=book.recoverable() { recover=j.id }   // one question on screen; nothing runs before the click
+        else if let j=book.recoverable(), !(Away.on && j.state != .stopped) { recover=j.id }   // one question on screen; nothing runs before the click
         menu.notice.showIfNew()   // last, so it is on top. Comes back at each start until “I Understand” is pressed; it blocks nothing
     }
     func applicationShouldHandleReopen(_ s:NSApplication,hasVisibleWindows f:Bool) -> Bool { face.open(at:nil); face.write(focus:true); return true }
@@ -255,15 +257,19 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
     @objc func cancel() {
         renewing=false
         let by=stopBy; stopBy="Stop button, shortcut or menu"
+        holdAway()
         if isLive { Diary.note("stop",by); history.add(.stop,.stopped,"Stop pressed, spoken, or Mac going to sleep"); outcome="Stopped" }
         reset(); halt("")
     }
-    @objc func slept() { stopBy="Mac going to sleep"; cancel() }
+    /// The Mac goes to sleep or riftdrive is quit: the task in hand stays open instead of counting as stopped by the owner.
+    func leaveOpen(_ why:String) { guard agent.busy, !agent.local else { return }; let away=agent.away; agent.standBack(why); if away { awayEnded() } }
+    @objc func slept() { leaveOpen("The Mac went to sleep."); stopBy="Mac going to sleep"; cancel() }
     /// Said, not pressed. Ends the work exactly like the button, but the microphone stays on unless the words were about the microphone.
     func spokenStop(_ text:String) {
         clearHeard()
         guard !Turns.mutes(text) else { stopBy="spoken: work and microphone"; cancel(); return }
         let on=agent.busy || remoteBusy || screen.busy || agent.card != nil || planCard || backCard
+        holdAway()
         if on { Diary.note("stop","spoken: work ended, microphone stays on"); history.add(.stop,.stopped,"Stop spoken. The microphone stayed on"); outcome="Stopped"; stoppedAt=now }
         reset()
         if on { paint("stopped. Still listening") } else if now-stoppedAt>4 { paint("nothing is running. Say “stop listening” to turn the microphone off") }
@@ -278,7 +284,7 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
     // Everything except the microphone. Typed text, tasks and the connection survive; waiting questions need review again.
     // Order matters: input first, then pictures, then the queue records a possible send, then the child process ends.
     func reset() {
-        learner.wake(); agent.stop(); screen.stop(); queue.hold("Stopped"); client.cancel(); gpt.cancel(); own.cancel(); grok.cancel(); keyBox.values.forEach { $0.cancel() }; turns.interrupt(); menu.cancel(); setup.stopped()
+        learner.wake(); agent.stop(); if awayStay != nil { awayEnded() }; screen.stop(); queue.hold("Stopped"); client.cancel(); gpt.cancel(); own.cancel(); grok.cancel(); keyBox.values.forEach { $0.cancel() }; turns.interrupt(); menu.cancel(); setup.stopped()
         if [.checking,.signingIn].contains(claude.state) { claude=ClaudeFacts(message:"Stopped."); if connecting { show("Stopped. Claude is not connected.") } }
         connecting=false; needsResume=false; backCard=false; planCard=false; shownAsk=nil; askPlan=false; retry=nil
     }
@@ -502,9 +508,10 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
         guard planOK else { planCard = connected && link.online && (askPlan || (!queue.paused && queue.items.contains { $0.state == .ready })); return }
         guard let item=queue.claim(online:link.online,connected:connected,billing:true) else { return }
         if book.job==nil { book.begin(item.text) }
-        show(""); retry=nil
+        let guess=guesses.remove(item.key) != nil
+        if !guess { show(""); ownerAt=now; awayHold=false }; retry=nil   // what the owner may be reading stays, until it is known that the words were for riftdrive
         let shaky=doubts.remove(item.key) != nil; if shaky { learner.doubt(item.text) }
-        agent.start(item.text,doubt:shaky) { [weak self] result,reason in
+        agent.start(item.text,doubt:shaky,light:guess) { [weak self] result,reason in
             guard let self else { return }
             self.queue.resolve(item,outcome:result,reason:reason)
             guard result == .notSent else { return }
@@ -539,11 +546,18 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
         book.onFault={ [weak self] why in Diary.note("memory",why == nil ? "saving works again" : "a save failed, trying again",bad:why != nil); self?.show(why.map { "Not saved: \($0) Trying again by itself." } ?? "Saving works again. Nothing was lost.") }
         agent.notForMe={ [weak self] r in
             guard let self else { return }
+            self.turns.notMine(at:self.now)
+            // Only asked about: nothing was learned from it, so nothing is taken back.
+            if self.agent.light { self.nearby.heard(Turns.words(r).count,at:self.now); self.turns.talk(at:self.now,for:-1); self.paint("not for me, I think. If it was, start with “riftdrive”"); self.hintAt=self.now+4; return }
             // Somebody else was talking: their words count as that, their loudness is forgotten, and listening without the name does not start again.
             self.nearby.heard(Turns.words(r).count,at:self.now); self.learned.wrong(words:Turns.words(r).count,at:self.now); if self.learned.worth==nil { VoiceMemory.undo(to:self.levelBefore,self.micCode) }; self.turns.talk(at:self.now,for:-1)
             self.paint("that did not sound like it was for me")
         }
-        agent.say={ [weak self] in self?.lastSay=$0; if !$0.isEmpty { self?.lastReply=$0; self?.lastReplyAt=self?.now ?? 0 }; self?.show($0,by:self?.modelUsed ?? "",long:Brief.wantsLong(self?.agent.asked ?? ""),reply:true) }
+        agent.say={ [weak self] in
+            if let a=self?.agent, a.light, $0.isEmpty { return }
+            // Nobody is there to answer: no window for talking without the name, and no newer reply.
+            if let self, self.agent.away { self.show($0,by:self.modelUsed ?? "",reply:true); return }
+            self?.lastSay=$0; if !$0.isEmpty { self?.lastReply=$0; self?.lastReplyAt=self?.now ?? 0 }; self?.show($0,by:self?.modelUsed ?? "",long:Brief.wantsLong(self?.agent.asked ?? ""),reply:true) }
         agent.needsSetup={ [weak self] in self?.setup.show(.act) }
         agent.ownMenu={ [weak self] in self?.dive.listed() ?? [] }; agent.useOwn={ [weak self] in self?.dive.use($0) ?? .stopped }
         agent.releaseKeyboard={ [weak self] in self?.face.letGo() }
@@ -556,7 +570,7 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
             guard let self else { return done(nil,"riftdrive is closing.",false) }
             self.latency.begin(at:self.now)
             // Counted for the task that asked, whatever happens to be open when the answer comes.
-            let job=self.book.current, by=self.assistantNow, key=self.keyed, answer=done
+            let job=self.book.current, by=self.assistantNow, key=self.keyed, answer=done; if self.agent.away { Away.count() }
             let done:(String?,String?,Bool)->Void={ [weak self] text,issue,sent in
                 if let self, sent || text != nil {
                     let u:Used? = key != nil ? key?.lastUsed : by=="Grok" ? self.grok.lastUsed : by=="Your model" ? self.own.lastUsed : by=="ChatGPT" ? self.gpt.lastUsed : (self.client.lastUsage).map { Used.cli($0,model:$0["model"] as? String ?? "") }
@@ -606,6 +620,7 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
         }
         agent.ended={ [weak self] how,text in
             guard let self else { return }
+            if self.agent.away { self.awayEnded(); return }; self.ownerAt=self.now
             if how == .done { self.learner.finished(at:self.now) }
             self.outcome = how == .done ? (self.book.errand?.state == .unsure ? "Done, but not confirmed on the screen" : "Done") : how == .unsure ? "Not sure · check the app" : how == .stopped ? "Stopped" : "Waiting for you"
             // Refused, for example at a usage limit, and no Continue on screen: nothing will send it by itself. Left in the queue it looked
@@ -694,7 +709,7 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
             let key=retry; retry=nil
             if !ok {
                 if key != nil { queue.hold("Task ended"); shelve() }
-                book.mark(.stopped); show(key==nil ? "Task ended." : "Task ended. The request was not sent. It is under Tasks > Review Conversations."); return true
+                book.close(.stopped); book.mark(.stopped); show(key==nil ? "Task ended." : "Task ended. The request was not sent. It is under Tasks > Review Conversations."); return true
             }
             if let key {
                 // The saved item is the request. If it was edited or removed, the old wording must not go out.
@@ -741,7 +756,7 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
         return DiveMenuHost(facts:{ [unowned self] in
             DiveMenuFacts(useGrok:useGrok,grok:grok.path==nil ? 0 : grok.state != .ready ? 1 : 2,spend:Bill.short(book.job?.spend ?? []),reads:UserDefaults.standard.bool(forKey:"reads"),keyed:keyed?.maker,keyReady:Set(keyBox.filter { $0.value.connected }.keys),keyModel:keyBox.mapValues { $0.record.name },claude:client.connected ? "Claude: connected\(agent.requests>0 ? " · \(agent.requests) requests" : "")\(latency.summary.isEmpty ? "" : " · "+latency.summary)" : "Claude: not connected",draft:!turns.request.isEmpty,
                 watching:screen.model.phase == .live && screen.model.use == .observe,screenBusy:screen.busy,live:isLive,working:agent.busy || remoteBusy,voiceDetail:phase == .listening ? "Voice model: "+route : "",movie:screen.file != nil,
-                handsFree:handsFree,mode:agent.mode.rawValue,readAny:agent.readAny == true,tone:UserDefaults.standard.integer(forKey:Tone.key),model:model,used:modelUsed ?? "",useGPT:useGPT,stricter:stricter,isolate:UserDefaults.standard.bool(forKey:"isolate"),useOwn:useOwn,ownModel:own.record.model,ownPlace:own.connected ? own.place : "",ownControl:own.record.control,replySize:Double(ReplyPanel.size),replyBack:UserDefaults.standard.integer(forKey:"replyBack"),gpt:gpt.state,gptEmail:gpt.email,gptModels:gpt.models,gptModel:gpt.model,tasks:book.jobs.map { ($0.id,$0.title,$0.id==book.current) },keeping:book.kept,routines:mind.routines.map(\.name),sharing:agent.shareMemories,remembered:mind.memories.count)
+                handsFree:handsFree,mode:agent.mode.rawValue,readAny:agent.readAny == true,tone:UserDefaults.standard.integer(forKey:Tone.key),model:model,used:modelUsed ?? "",useGPT:useGPT,stricter:stricter,isolate:UserDefaults.standard.bool(forKey:"isolate"),useOwn:useOwn,ownModel:own.record.model,ownPlace:own.connected ? own.place : "",ownControl:own.record.control,replySize:Double(ReplyPanel.size),replyBack:UserDefaults.standard.integer(forKey:"replyBack"),gpt:gpt.state,gptEmail:gpt.email,gptModels:gpt.models,gptModel:gpt.model,tasks:book.jobs.map { ($0.id,$0.title,$0.id==book.current) },keeping:book.kept,away:Away.on,awayWords:!Away.on ? "Off. In Go, after 3 minutes without you" : agent.away && agent.busy ? "Working on one now" : Away.waits(awayFacts()) ?? (Away.pick(book.jobs,by:assistantNow)==nil ? "No open task it can go on with" : "Starts when you have been away for 3 minutes"),routines:mind.routines.map(\.name),sharing:agent.shareMemories,remembered:mind.memories.count)
         },watch:{ [unowned self] in chooseScreen(.observe,$0) },record:{ [unowned self] in chooseScreen(.record,$0) },showLog:{ [unowned self] in
             if let u=Diary.url, FileManager.default.fileExists(atPath:u.path) { NSWorkspace.shared.activateFileViewerSelecting([u]) } else { show("There is no log yet.") }
         },deleteLog:{ [unowned self] in Diary.delete(); show("The diagnostics log was deleted. New entries start a new one.") },write:{ [unowned self] in face.write(focus:true) },useDraft:{ [unowned self] in fill(); face.write(focus:true) },handsFree:{ [unowned self] in
@@ -751,6 +766,11 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
         },history:{ [unowned self] in historyWindow.show() },memory:{ [unowned self] in mindWindow.show(.tasks) },mind:{ [unowned self] in mindWindow.show(.memories) },newTask:{ [unowned self] in book.leave(); agent.forget(); outcome=""; show("New task. Nothing from earlier tasks is used, unless you ask about one, such as “last time”."); face.write(focus:true) },keepTasks:{ [unowned self] in
             let on = !book.kept; if queue.keep(on)==nil { UserDefaults.standard.set(on,forKey:"queue.keep") }   // unsent questions follow the same choice
             show(book.keep(on) ?? (on ? "Tasks are now kept after quitting, encrypted on this Mac." : "Tasks are forgotten when riftdrive quits."))
+        },away:{ [unowned self] in
+            Away.on.toggle(); awayHold=false; Diary.note("approval","goes on with open tasks while away: \(Away.on ? "on" : "off")")
+            guard Away.on else { if agent.away { ownerBack() }; show("Off. Nothing goes on by itself."); return }
+            let next=Away.pick(book.jobs,by:assistantNow).map { "\nNext: “\(Sight.line($0.errand.goal,80))”" } ?? "\nThere is no open task it can go on with now."
+            show("On. When you have not used the Mac or spoken for 3 minutes, riftdrive goes on with open tasks, in Go and with the screen on and unlocked. It uses your \(agent.assistant) plan or key: up to \(Away.daily) requests a day. It leaves sending, buying, deleting and quitting to you, as far as it recognizes them. It can make mistakes. Move the mouse, press a key or speak, and it stops."+next)
         },forgetTask:{ [unowned self] in if let id=book.current { book.delete(id); agent.forget(); show("This task was forgotten.") } },forgetAll:{ [unowned self] in
             let a=NSAlert(); a.messageText="Forget all tasks?"; a.informativeText="Their notes are deleted from memory and from this Mac. Unsent questions are deleted too. History has its own Delete all."; a.addButton(withTitle:"Cancel"); a.addButton(withTitle:"Forget All")
             if a.runModal() == .alertSecondButtonReturn { let why=book.clear(), kept=queue.kept || queue.fault != nil, more=queue.clear(); if kept, more==nil { _ = queue.keep(true) }; retry=nil; backCard=false; needsResume=false; agent.forget(); learner.forget(); show(why ?? more ?? "All tasks were forgotten.") }
@@ -1007,10 +1027,14 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
         }
         turns.alias = brain == .claude || brain == .claudeKey   // "Opus" and "Claude" are not names for ChatGPT
         let heardAt=mineLevel, loud=learned.next(heardAt,at:now), familiar=learned.familiar(heardAt,at:now)
+        if (loud ?? -100) >= Turns.close || text.range(of:Turns.name,options:.regularExpression) != nil { ownerAt=now; if agent.away, !Turns.isStop(text) { ownerBack() } }
+        // Not asked with a password in it, and not while nothing could be sent.
+        let guess = !stricter && !blurred && connected && planOK && link.online && !remoteBusy && !screen.busy && !queue.paused && queue.items.allSatisfy { $0.state != .ready && $0.state != .sending } && !Secrets.found(text)
         let windowOpen=turns.open(at:began), since=began-lastReplyAt, warm=windowOpen || since<Turns.warm
         let about=About(request:agent.asked,reply:lastReply,app:agent.target?.localizedName ?? ""), repeated=turns.repeats(text,at:now), alone=learned.alone(heardAt,at:now)
-        var verdict=turns.sort(text,began:began,at:now,loud:loud,busy:agent.busy,card:agent.card != nil || planCard || backCard || recover != nil,crowded:stricter && nearby.on(at:now),about:about,since:lastReply.isEmpty ? nil : since,around:nearby.nonstop(at:now),alone:alone,other:Turns.rival(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""),learning:learned.db==nil,familiar:familiar)
-        if case .ask=verdict { nearby.took(Turns.words(text).count) }
+        var verdict=turns.sort(text,began:began,at:now,loud:loud,busy:agent.busy,card:agent.card != nil || planCard || backCard || recover != nil,crowded:stricter && nearby.on(at:now),about:about,since:lastReply.isEmpty ? nil : since,around:nearby.nonstop(at:now),alone:alone,other:Turns.rival(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""),learning:learned.db==nil,familiar:familiar,guess:guess); let guessed=turns.guessed
+        if case .ask=verdict, agent.away { ownerBack() }
+        if case .ask=verdict, !guessed { nearby.took(Turns.words(text).count) }
         // Saying the waiting step again is an answer to it, not a correction. As a correction it withdrew the question, and it came back.
         if verdict != .stop, let w=agent.waitingStep, Turns.echoes(text,step:w.words), (loud ?? 0)>=Turns.quieter { verdict = .ask(text) }
         // Another voice is about as loud. A mixed sentence must not be acted on, unless it was addressed by name.
@@ -1018,9 +1042,9 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
         if mixed, case .ask=verdict, text.range(of:Turns.name,options:.regularExpression)==nil, !turns.through(text,busy:agent.busy,warm:warm,about:about,repeated:repeated) { turns.doubt(text,at:now); verdict = .unsure(text) }
         // A question is on screen and this sounds like stop: end it there. Never a yes, and nothing is sent.
         if verdict != .stop, agent.card != nil || planCard || backCard, Turns.nearStop(text) { Diary.note("stop","close to a stop phrase while a question was on screen"); verdict = .stop }
-        do { let kind:String; switch verdict { case .stop: kind="stop"; case .ignore: kind="ignored"; case .summoned: kind="name only"; case .unsure: kind=turns.checks && !mixed ? "answered on the bar, nothing sent" : "unsure"; case .ask: kind="taken"; case .more: kind="unfinished, waiting" }
+        do { let kind:String; switch verdict { case .stop: kind="stop"; case .ignore: kind="ignored"; case .summoned: kind="name only"; case .unsure: kind=turns.checks && !mixed ? "answered on the bar, nothing sent" : "unsure"; case .ask: kind=guessed ? "asking the assistant whether it was for riftdrive" : "taken"; case .more: kind="unfinished, waiting" }
             let w=Turns.words(text)   // numbers only, never the words
-            Diary.note("voice","\(kind), level "+(loud.map { String(format:"%+.0f dB",$0) } ?? (familiar ? "like before, not confirmed yet" : "not learned yet"))+", shape \(Turns.shape(w,busy:agent.busy)), \(w.count) words"+(windowOpen ? ", no name needed" : "")+(stricter && nearby.on(at:now) ? ", others talking" : "")+(mixed ? ", mixed with other talk" : "")+(agent.card != nil || planCard || backCard ? ", question on screen" : "")+(turns.why.isEmpty || kind=="taken" ? "" : ", because: "+turns.why)+(kind=="unsure" && !mixed && !turns.prompts ? ", not asked" : ""),bad:kind=="unsure") }
+            Diary.note("voice","\(kind), level "+(loud.map { String(format:"%+.0f dB",$0) } ?? (familiar ? "like before, not confirmed yet" : "not learned yet"))+", shape \(Turns.shape(w,busy:agent.busy)), \(w.count) words"+(windowOpen ? ", no name needed" : "")+(stricter && nearby.on(at:now) ? ", others talking" : "")+(mixed ? ", mixed with other talk" : "")+(agent.card != nil || planCard || backCard ? ", question on screen" : "")+(turns.why.isEmpty || kind=="taken" ? "" : ", because: "+turns.why)+(kind=="unsure" && !mixed && !turns.prompts ? (turns.missed ? ", said so on the bar" : ", not asked") : ""),bad:kind=="unsure") }
         switch verdict { case .ignore,.unsure: if !mixed { learned.passed(heardAt,words:Turns.words(text).count,at:now) }; default: break }
         switch verdict {
         case .stop: spokenStop(text)
@@ -1030,15 +1054,67 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
         case .summoned: turns.talk(at:now,for:Turns.followUp); paint("Yes? Go ahead")
         case .more: paint("go on, I am listening")
         case .unsure:
-            if turns.checks, !mixed { paint(Turns.heardYou(known:ownerLevel != nil)); hintAt=now+4 }      // shown for 8 s
+            if turns.checks, !mixed { paint(Turns.heardYou(known:ownerLevel != nil,ready:windowOpen || plainOK)); hintAt=now+4 }      // shown for 8 s
             else if mixed || turns.prompts { paint(mixed ? "someone else is talking as loud as you, please say it again" : learned.db==nil ? "was that for me? Say “yes”, and I learn how loud you are" : "not sure that was for me. Say “yes”, or say it again") }
+            else if turns.missed { paint(Turns.missedHint(other:turns.why=="another assistant is in front")); hintAt=now+4 }      // shown for 8 s
+        case .ask(let q) where guessed: askIfMine(q)
         case .ask(let q):
             if let h=heardAt { learned.took(h,sure:repeated || Turns.confirms(Turns.words(text)) || text.range(of:Turns.name,options:.regularExpression) != nil,alone:alone,at:now); if let l=learned.worth { VoiceMemory.save(l,micCode) } }   // a stray first sentence must not set the level
             // Without the name, the assistant judges first whether it was meant for it. That is part of the same request.
-            overheard=text.range(of:Turns.name,options:.regularExpression)==nil
+            // A yes to "was that for me?" settled it. The assistant does not ask that a second time.
+            overheard=text.range(of:Turns.name,options:.regularExpression)==nil && !(q != text && Turns.confirms(Turns.words(text)))
             spoken(q,from:from); overheard=false
         }
     }
+    /// Without the name, and perhaps not for riftdrive: the assistant judges it, as one request without the screen. If it was not, nothing stays of it.
+    func askIfMine(_ q:String) {
+        if let issue=queue.add(q,voice:true,approve:true) { paint("Not sent · "+issue); return }
+        if let k=queue.items.last?.key { waitingSince[k]=now; doubts.insert(k); guesses.insert(k) }
+        paint("checking if that was for me"); pump()
+    }
+    /// Words without the name would be taken now, or the assistant asked about them.
+    var plainOK:Bool { let s=now-lastReplyAt; return !lastReply.isEmpty && (s<Turns.warm || (s<Turns.long && !stricter && connected && planOK && link.online && turns.guesses(at:now))) }
+
+    // MARK: while the owner is away
+    func awayFacts() -> Away.Facts {
+        var f=Away.Facts(); f.go = agent.mode == .go; f.connected=connected && planOK; f.online=link.online; f.reads=agent.readAny == true; f.control=AXIsProcessTrusted() && CGPreflightPostEventAccess()
+        f.asking=agent.card != nil || planCard || backCard || recover != nil; f.hold=awayHold; f.left=Away.daily-Away.used
+        f.busy=quitting || agent.busy || remoteBusy || learner.busy || screen.busy || setup.visible || needsResume || queue.items.contains { $0.state == .ready || $0.state == .sending }
+        f.locked=Away.locked; f.dark=Away.dark; f.quiet=min(Away.still,now-ownerAt); return f
+    }
+    /// Every tick. Looks for work every 5 s, and for the owner's hand all the time.
+    func awayTick() {
+        if agent.away, agent.busy {
+            if let h=awayHands, Hands.presses() != h.presses || (Grip.countsMoves != true && Hands.moves() &- h.moves >= Grip.few) { ownerAt=now; ownerBack() }
+            else if Away.locked || Away.dark { leaveOpen("The screen was locked or off.") }
+            return
+        }
+        if awayStay != nil { awayEnded() }   // ended some other way
+        if !awayIDs.isEmpty, !agent.busy, Away.hand<2 || now-ownerAt<2 {
+            let l=awayIDs.compactMap { book.find($0) }.map(Away.news); awayIDs=[]; if !l.isEmpty { show("While you were away:\n"+l.joined(separator:"\n")) }
+        }
+        guard Away.on, now-awayLook>5 else { return }; awayLook=now
+        // After a start Claude Code is only asked whether it is still signed in, as with a request.
+        var f=awayFacts(); let e=Away.pick(book.jobs,by:assistantNow)
+        if e != nil, !connected, brain == .claude, claude.state == .notChecked, planKept, link.online, f.quiet>=Away.rest { connect(claudePath,false); return }
+        awayWhy=Away.waits(f) ?? ""; guard awayWhy.isEmpty, let e else { return }
+        f.awake=Away.awake; if let w=Away.waits(f) { awayWhy=w; return }   // asked last, it is the slowest
+        if book.current != e.job { agent.forget() }; book.visit(e.job); book.tries(e.errand.id); if !awayIDs.contains(e.errand.id) { awayIDs.append(e.errand.id) }
+        Diary.note("task","the owner is away: goes on with an open task, try \((e.errand.tries ?? 0)+1), \(f.left) requests left today")
+        awayHands=(Hands.presses(),Hands.moves()); awayStay=ProcessInfo.processInfo.beginActivity(options:[.userInitiated,.idleDisplaySleepDisabled],reason:"Working on an open task")
+        agent.start(Away.request(e.errand),away:min(Away.rounds,f.left)) { _,_ in }
+        if !agent.busy { awayEnded() }
+    }
+    /// Stop: also nothing by itself after that, until the next request. The hand on its way to Stop already made riftdrive stand back, so a Stop shortly after it still ends that task.
+    func holdAway() {
+        if agent.busy { awayHold=true }
+        if let b=awayBack, now-b.at<15 { awayHold=true; book.stop(b.id); Diary.note("task","stopped by the owner just after standing back") }
+        awayBack=nil
+    }
+    func ownerBack() { guard agent.away, agent.busy else { return }; awayBack=book.errand.map { ($0.id,now) }; Diary.note("task","the owner is back: stands back"); agent.standBack("The owner came back, so riftdrive stopped working on this by itself."); awayEnded() }
+    /// The conversation that was open before is open again.
+    func awayEnded() { if let s=awayStay { ProcessInfo.processInfo.endActivity(s); awayStay=nil }; awayHands=nil; outcome=""; lastSay=""; show(""); book.back(); agent.forget() }
+
     /// `from`: when the first word was said. Recognition can finish seconds later, on another question.
     func spoken(_ q:String,from:Double?) {
         heardFrom=from; defer { heardFrom=nil }
@@ -1110,7 +1186,7 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
         if backCard && ready.isEmpty { backCard=false }
         if waitingSince.count>200 { waitingSince=[:] }
         if needsResume && !queue.items.contains(where:{ $0.state == .ready }) { needsResume=false }
-        pump()
+        pump(); awayTick()
         if quitting && (screenDone || now>quitBy) && (phase == .idle || now>deadline) { reply(); return }
         if !agent.busy { followAccess() }
         if gptNext && phase == .idle { gptNext=false; connectGPT() }
@@ -1127,7 +1203,7 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
         let on=isLive; if wasLive && !on { settleUntil=now+0.7 }; wasLive=on
         var f=DiveFace.Facts()
         f.listening = phase == .listening; f.checking = phase == .checking; f.starting = phase == .starting; f.stopping = phase == .stopping; f.level=level
-        if handsFree && f.listening && !agent.busy { f.hint = now-hintAt<4 && !hint.isEmpty ? hint : Turns.idleHint(known:ownerLevel != nil,open:turns.open(at:now)) }
+        if handsFree && f.listening && !agent.busy { f.hint = now-hintAt<4 && !hint.isEmpty ? hint : Turns.idleHint(known:ownerLevel != nil,open:turns.open(at:now),warm:plainOK,other:Turns.rival(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "")) }
         else if f.listening && now-hintAt<4 { f.hint=hint }
         if agent.state == .thinking { f.asking="Thinking"; f.assistant=agent.assistant; f.slow=SubscriptionClient.isSlow(now-agent.since) }
         f.looking = agent.state == .looking ? (agent.working.isEmpty ? "the app in front" : agent.working) : ""; f.acting = agent.state == .acting; f.yielding = agent.yielding; f.doing = f.acting ? agent.working : ""; f.yourTurn = agent.busy && agent.state == .waiting
@@ -1164,7 +1240,7 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
     }
     func applicationShouldTerminate(_ sender:NSApplication) -> NSApplication.TerminateReply {
         if quitting { return .terminateLater }
-        quitting=true; quitBy=now+8; reset(); link.stop(); history.flush(); book.flush(wait:true)
+        leaveOpen("riftdrive was quit."); quitting=true; quitBy=now+8; reset(); link.stop(); history.flush(); book.flush(wait:true)
         // Does not depend on the main thread: if macOS holds a call forever, riftdrive still quits.
         DispatchQueue.global().asyncAfter(deadline:.now()+12) { _exit(0) }
         if phase != .idle { halt("") }

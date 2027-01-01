@@ -16,6 +16,14 @@ struct Errand: Codable, Equatable {
     var more: [String] = []                       // corrections and answers, in order
     var steps = 0, last = "", next = "", proof = ""
     var todo: [Todo]?
+    /// What only the owner can give: the answer to a question, or a yes to a step. nil: it can go on without that. Older builds skip these five.
+    var needs: String?
+    /// Cut off in the middle: a crash, quitting, sleep, or the owner came back. Without this, "not confirmed" means the assistant was finished.
+    var cut: Bool?
+    /// Heard without the name.
+    var heard: Bool?
+    /// How often riftdrive worked on it by itself, and when.
+    var tries: Int?, tried: Date?
     var open: Bool { state != .done && state != .stopped }
     /// The goal with everything the owner added to it.
     var whole: String { ([goal] + more).joined(separator: "\n") }
@@ -75,7 +83,7 @@ struct Job: Codable, Equatable {
             // It was running when the app was killed: its last step may have half happened, so it is checked, never repeated.
             for i in jobs.indices where jobs[i].state == .active { jobs[i].state = .unsure }
             // Closed in the middle of it. Nothing goes on by itself after a start, also not what was waiting its turn.
-            for i in jobs.indices { for n in (jobs[i].errands ?? []).indices { if [.active, .queued].contains(jobs[i].errands![n].state) { jobs[i].errands![n].state = jobs[i].errands![n].steps > 0 ? .unsure : .waiting; if jobs[i].errands![n].id == jobs[i].errand { jobs[i].errands![n].todo = jobs[i].todo } } } }
+            for i in jobs.indices { for n in (jobs[i].errands ?? []).indices { if [.active, .queued].contains(jobs[i].errands![n].state) { jobs[i].errands![n].state = jobs[i].errands![n].steps > 0 ? .unsure : .waiting; jobs[i].errands![n].cut = true; if jobs[i].errands![n].id == jobs[i].errand { jobs[i].errands![n].todo = jobs[i].todo } } } }
             nextID = (jobs.map { max($0.id, $0.notes.map(\.id).max() ?? 0) }.max() ?? 0) + 1
             // An open question is not an answer. It is written down as not done, and has to be asked again.
             for i in jobs.indices { if let q = jobs[i].asking { jobs[i].asking = nil; jobs[i].state = .waiting; jobs[i].notes.append(Note(id: take(), at: Date(), who: .app, trust: .checked, text: Self.unanswered + q)) } }
@@ -108,6 +116,7 @@ struct Job: Codable, Equatable {
     var errand: Errand? { job.flatMap { j in j.errands?.last { $0.id == j.errand } } }
     /// A new request. The one before keeps its list, so it can be taken up again.
     func task(_ goal: String) {
+        was = job.map { ($0.id, $0.errand, $0.todo, $0.state) }
         let n = take(); edit { j in
             Self.shelve(&j); j.errands = Array(((j.errands ?? []) + [Errand(id: n, goal: String(goal.prefix(Self.maxText)), state: .active, at: Date())]).suffix(Self.maxErrands)); j.errand = n }
     }
@@ -125,10 +134,23 @@ struct Job: Codable, Equatable {
     func amend(_ words: String) { touch { $0.more = Array(($0.more + [String(words.prefix(1000))]).suffix(20)) } }
     func did(_ words: String) { touch { $0.steps += 1; $0.last = Sight.line(words, 200) } }
     func next(_ words: String) { if !words.isEmpty { touch { $0.next = Sight.line(words, 200) } } }
-    func wake() { touch { $0.state = .active } }
+    /// `own`: the owner asked for it, so the tries riftdrive made by itself are counted anew.
+    func wake(own: Bool = true) { touch { $0.state = .active; $0.needs = nil; $0.cut = nil; if own { $0.tries = nil; $0.tried = nil } } }
+    func needs(_ what: String) { touch { $0.needs = Sight.line(what, 200) } }
+    func heard() { touch { $0.heard = true } }
+    func cutOff() { touch { $0.cut = true } }
+    /// riftdrive begins to work on it by itself.
+    func tries(_ id: Int, at: Date = Date()) { for i in jobs.indices { for n in (jobs[i].errands ?? []).indices where jobs[i].errands![n].id == id { jobs[i].errands![n].tries = (jobs[i].errands![n].tries ?? 0) + 1; jobs[i].errands![n].tried = at; changed() } } }
+    /// The owner pressed Stop just after riftdrive had stood back from it.
+    func stop(_ id: Int) { for i in jobs.indices { for n in (jobs[i].errands ?? []).indices where jobs[i].errands![n].id == id && jobs[i].errands![n].open { jobs[i].errands![n].state = .stopped; changed() } } }
+    func find(_ id: Int) -> Errand? { for j in jobs { if let e = j.errands?.last(where: { $0.id == id }) { return e } }; return nil }
+    /// Opens another conversation for a while. What was open, or would have been carried on, is as before afterwards.
+    private var aside: (current: Int?, carry: Int?)?
+    func visit(_ id: Int) { guard jobs.contains(where: { $0.id == id }) else { return }; if aside == nil { aside = (current, carry) }; current = id; carry = nil; onChange?() }
+    func back() { guard let a = aside else { return }; aside = nil; current = jobs.contains { $0.id == a.current } ? a.current : nil; carry = a.carry; onChange?() }
     /// How the task in hand ended. Stop also takes back what was only waiting its turn.
     func close(_ s: Errand.State, proof: String = "") {
-        touch { $0.state = s; $0.proof = Sight.line(proof, 300); if s == .done { $0.next = "" } }
+        touch { $0.state = s; $0.proof = Sight.line(proof, 300); if s == .done { $0.next = ""; $0.needs = nil } }
         if s == .stopped { edit { j in for n in (j.errands ?? []).indices where j.errands![n].state == .queued { j.errands![n].state = .stopped } } }
     }
     /// The newest request belongs to an earlier task that is still open, here or in the conversation before. That one goes on, with its list and its progress.
@@ -136,8 +158,10 @@ struct Job: Codable, Equatable {
         guard let j = job, j.errand != id else { return nil }
         var old = j.errands?.last { $0.id == id && $0.open }
         if old == nil, let p = before(j), let e = p.errands?.last(where: { $0.id == id && $0.open }), let i = jobs.firstIndex(where: { $0.id == p.id }) { old = e; jobs[i].errands?.removeAll { $0.id == id } }
+        // From any older conversation with the same service, as listed by `board`.
+        if old == nil, let p = elders(j).first(where: { $0.id == id }), let i = jobs.firstIndex(where: { $0.errands?.contains { $0.id == id } == true }) { old = p; jobs[i].errands?.removeAll { $0.id == id } }
         guard var e = old else { return nil }
-        e.state = .active; if !words.isEmpty { e.more.append(String(words.prefix(1000))) }
+        e.state = .active; e.needs = nil; e.cut = nil; if !words.isEmpty { e.more.append(String(words.prefix(1000))) }
         edit { j in j.errands = (j.errands ?? []).filter { $0.id != id && $0.id != j.errand } + [e]; j.errand = id; j.todo = e.todo }
         return errand
     }
@@ -151,12 +175,25 @@ struct Job: Codable, Equatable {
     }
     nonisolated static func pointing(_ s: String) -> Bool { Sight.plain(s).range(of: #"^(ok |okay |yes |and |now |so |please )*(do (it|that|this)( again| now)?|go (on|ahead)|keep going|carry on|continue|finish (it|that|this)|again|once more|the other one|the same( again)?|next|try again)( please| now)?$"#, options: .regularExpression) != nil }
     nonisolated static func thanks(_ s: String) -> Bool { Sight.plain(s).range(of: #"^(ok |okay )?(thanks|thank you|great|nice|cool|perfect|good|never mind|nevermind|no|no thanks|nothing|hello|hi|hey|good (morning|night|evening))( .{0,20})?$"#, options: .regularExpression) != nil }
-    /// Not meant for riftdrive after all.
-    func dropErrand() { edit { j in j.errands?.removeAll { $0.id == j.errand }; j.errand = nil } }
+    /// Not meant for riftdrive after all. The task before it is the one in hand again, as it was.
+    func dropErrand() { let w = was; was = nil; edit { j in
+        j.errands?.removeAll { $0.id == j.errand }; j.errand = nil
+        if let w, w.job == j.id { j.state = w.state; if let e = w.errand, j.errands?.contains(where: { $0.id == e }) == true { j.errand = e; j.todo = w.todo } }
+    } }
+    private var was: (job: Int, errand: Int?, todo: [Todo]?, state: Job.State)?
     /// The newest task that is still open, for "go on".
     var openErrand: Errand? { job?.errands?.last { $0.open } }
+    static let elderDays = 14.0, mostElders = 8
+    /// Still open in conversations before that, with the service in use now: words said to one service are not handed to another.
+    private func elders(_ j: Job, now: Date = Date()) -> [Errand] {
+        guard let by = asker?() else { return [] }; let near = before(j)?.id
+        return jobs.filter { $0.id != j.id && $0.id != near && $0.state != .stopped && !($0.spend ?? []).isEmpty && ($0.spend ?? []).allSatisfy { $0.by == by } }
+            .flatMap { $0.errands ?? [] }.filter { $0.open && ($0.state != .unsure || $0.cut == true) && ($0.steps > 0 || $0.heard != true) && !Before.dropped($0.whole) && now.timeIntervalSince($0.at) < Self.elderDays * 86400 }.sorted { $0.at < $1.at }.suffix(Self.mostElders)
+    }
+    nonisolated static func asksOpen(_ request: String) -> Bool { request.range(of: #"(?i)\b((open|unfinished|ongoing|pending|outstanding|remaining) (task|thing|job|item|work|project)s?|(what|where) (were|are|did) we (working|doing|leave|up to)|what('s| is| else is)? (still )?(left|open|pending|unfinished)|keep working|work on (my|the|our) (task|stuff|things)|my tasks|to-?do list|catch up)\b"#, options: .regularExpression) != nil }
     /// The tasks as the assistant sees them, oldest first: the last few, and every older one that is still open. The one in hand comes last.
-    func board(_ most: Int = 6) -> String {
+    /// `old`: also what is open from conversations of the last two weeks. After New Task only when the owner asks about it.
+    func board(_ most: Int = 6, for request: String = "", old wide: Bool = false) -> String {
         guard let job else { return "" }
         let here = (job.errands ?? []).filter { $0.id != job.errand }, p = before(job)
         let old = (p?.errands ?? []).filter { !Before.dropped($0.goal) }, all = old + here, cut = max(0, all.count - most)
@@ -164,6 +201,10 @@ struct Job: Codable, Equatable {
         if all.isEmpty {   // a conversation saved before there were tasks
             let l = ((p?.notes ?? []).filter { !Before.dropped($0.text) } + job.notes.dropLast()).filter(Self.asked)
             rows = l.suffix(most).map { "- “\(Sight.line($0.text, 300))”: how it ended is not known" }
+        }
+        if wide, job.after != nil || Self.asksOpen(request) || Past.asksBack(request) {
+            let day = DateFormatter(); day.locale = Locale(identifier: "en_US_POSIX"); day.dateFormat = "MMM d"
+            rows = elders(job).map { Self.row($0) + ". Asked on \(day.string(from: $0.at)), in an older conversation" } + rows
         }
         if let e = errand, !rows.isEmpty || e.steps > 0 || !e.more.isEmpty { rows.append(Self.row(e) + " <- the current request") }
         return rows.joined(separator: "\n")
@@ -173,6 +214,7 @@ struct Job: Codable, Equatable {
         if !e.more.isEmpty { s += ". Then: " + e.more.suffix(4).map { "“\(Sight.line($0, 200))”" }.joined(separator: ", ") }
         if e.steps > 0 { s += ". \(e.steps) step\(e.steps == 1 ? "" : "s")" + (e.last.isEmpty ? "" : ", last: \(e.last)") }
         if !e.proof.isEmpty { s += ". Seen: \(e.proof)" }
+        if e.open, let n = e.needs { s += ". Waits for the owner: \(n)" }
         if e.open { let t = (e.todo ?? []).filter { !$0.done }.map(\.text); if !t.isEmpty { s += ". Open parts: " + t.prefix(8).joined(separator: "; ") }; if !e.next.isEmpty { s += ". Next: \(e.next)" } }
         return s
     }
