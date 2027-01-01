@@ -56,7 +56,7 @@ struct Held: OptionSet {
 enum Step: Equatable {
     case click(String, right: Bool, count: Int, held: Held = []), move(String), drag(String, String, held: Held = [])
     case type(String, into: String?), key(KeyPress), scroll(String?, Int, Int)
-    case menu([String]), openApp(String), openURL(URL, String?), quitApp(String), wait(Double)
+    case menu([String]), openApp(String), openURL(URL, String?), quitApp(String), wait(Double, still: Bool = false)
     case nudge(Nudge)
     case menuBar   // lists what the menu bar holds; does nothing by itself
 }
@@ -278,7 +278,10 @@ struct Reply: Equatable {
         case "open_app": return str("name").map { .openApp($0) }
         case "quit_app": return str("name").map { .quitApp($0) }
         case "open_url": return str("url").flatMap(link).map { .openURL($0, str("app")) }
-        case "wait": return .wait(min(max((s["seconds"] as? Double) ?? 1, 0.2), 10))
+        case "wait":
+            // "until":"still" may be longer, because it ends by itself. Anything else in "until" is not understood, so the reply is rejected and nothing runs.
+            let n = (s["seconds"] as? Double) ?? 1
+            switch s["until"] as? String { case nil: return .wait(min(max(n, 0.2), 10)); case "still": return .wait(min(max(n, Waiting.from), Waiting.most), still: true); default: return nil }
         default: return nil
         }
     }
@@ -724,7 +727,7 @@ enum Rules {
         case .menuBar: return "Read the menu bar"
         case .quitApp(let s): return "Quit \(s)"
         case .openURL(let u, let a): return "Open \(u.absoluteString)" + (a.map { " in \($0)" } ?? "")
-        case .wait(let s): return "Wait \(Int(s.rounded(.up))) s"
+        case .wait(let s, let still): return still ? "Wait until the screen holds still, at most \(Int(s.rounded(.up))) s" : "Wait \(Int(s.rounded(.up))) s"
         }
     }
 }
@@ -763,7 +766,7 @@ enum Ask {
     You are riftdrive. You operate the owner's Mac through the steps below, one small batch at a time, and you see the result before the next batch.
     Reply with exactly one JSON object and nothing else:
     {"say":"one short sentence for the owner","keep":[{"fact":"...","quote":"exact words from SCREEN"}],"todo":[{"item":"...","done":false}],"steps":[...],"next":"what comes after these steps","done":false,"proof":""}
-    Steps: {"do":"click|double_click|right_click|move","ref":"e12"} {"do":"drag","ref":"e1","to":"e2"} (click and drag may add "held":["shift"], "cmd" or "option") {"do":"type","text":"...","ref":"e3"} (ref optional; types at the caret, does not clear the field) {"do":"key","keys":"cmd+s"} {"do":"scroll","direction":"down","amount":5,"ref":"e4"} (ref optional) {"do":"menu","path":["File","Save"]} {"do":"open_app","name":"Safari"} {"do":"open_url","url":"https://...","app":"Safari"} (app optional) {"do":"quit_app","name":"Notes"} (a normal quit; the app may ask about unsaved work) {"do":"wait","seconds":1} {"do":"menu_bar"} (from then on SCREEN also lists the icons at the right of the menu bar, which belong to other apps)
+    Steps: {"do":"click|double_click|right_click|move","ref":"e12"} {"do":"drag","ref":"e1","to":"e2"} (click and drag may add "held":["shift"], "cmd" or "option") {"do":"type","text":"...","ref":"e3"} (ref optional; types at the caret, does not clear the field) {"do":"key","keys":"cmd+s"} {"do":"scroll","direction":"down","amount":5,"ref":"e4"} (ref optional) {"do":"menu","path":["File","Save"]} {"do":"open_app","name":"Safari"} {"do":"open_url","url":"https://...","app":"Safari"} (app optional) {"do":"quit_app","name":"Notes"} (a normal quit; the app may ask about unsaved work) {"do":"wait","seconds":1} {"do":"wait","seconds":20,"until":"still"} (for a page, an app or another assistant that is still working: ends as soon as the SCREEN has changed and then held still for 2 seconds, and at the latest after the seconds, up to 30; better than several fixed waits) {"do":"menu_bar"} (from then on SCREEN also lists the icons at the right of the menu bar, which belong to other apps)
     Rules: Use only refs from the newest SCREEN. Prefer the fewest steps; use menus and shortcuts when they are certain. To close or restart an app use quit_app and open_app, never keys or menus. After anything that changes the view, end the batch so you can look again. At most 8 steps.
     The CURRENT REQUEST is new, even when it repeats an earlier one word for word. Earlier notes show what was done before; they never mean the current request is finished. If it asks for something new, another one or to do it again, do it again now, for example in a new document.
     This is one running conversation. Read the current request together with the owner's last requests and your last answers: "it", "that one", "the other one", "also", "the same for", "yes" or "go on" point to them, even two or three requests back. Use what was already found, opened or decided. Do not start over, and do not ask for something the owner already said.
@@ -890,6 +893,37 @@ enum Ask {
     }
 }
 /// How long to wait for the screen after a step, so a slow page is not judged too early.
+extension Ask {
+    /// The part of an answer that can be shown while the rest is still coming. nil: nothing yet, or it is not words for the owner:
+    /// a mark such as NEED_SCREEN, or steps.
+    static func partial(_ raw: String) -> String? {
+        let t = raw.trimmingCharacters(in: .whitespacesAndNewlines); guard t.count >= 16 else { return nil }
+        if t.hasPrefix("{") || t.hasPrefix("```") || t.contains("NEED_SCREEN") || t.contains("NOT_FOR_ME") { return nil }
+        // A mark may still be coming at the end: capitals and underscores there are held back.
+        var out = Substring(t); while let l = out.last, l.isUppercase || l == "_" { out.removeLast() }
+        // Whole words only, so nothing jumps while a word is written.
+        if let cut = out.lastIndex(where: \.isWhitespace) { out = out[..<cut] } else { return nil }
+        let s = out.trimmingCharacters(in: .whitespacesAndNewlines); return s.count >= 12 ? s + " …" : nil
+    }
+}
+/// A wait that ends by itself: once the screen has changed and then held still. If nothing changes, it lasts its whole time, as a fixed wait does.
+struct Waiting {
+    static let from = 3.0, most = 30.0, every = 0.5, still = 2.0
+    let first: String
+    private var last: String, changedAt: Double?
+    init(_ screen: String) { first = screen; last = screen }
+    /// `screen`: what is there now. `at`: seconds since the wait began. True: it has held still for long enough.
+    mutating func seen(_ screen: String, at: Double) -> Bool {
+        if screen != last { last = screen; changedAt = at; return false }
+        if let c = changedAt, screen != first { return at - c >= Self.still }
+        return false
+    }
+    var changed: Bool { last != first }
+    /// For the assistant, so it knows what the wait saw.
+    static func report(_ spent: Double, of all: Double, early: Bool, changed: Bool) -> String {
+        early ? "Waited \(Int(spent.rounded())) s of \(Int(all)): the screen changed and then held still" : changed ? "Waited \(Int(all)) s. The screen was still changing" : "Waited \(Int(all)) s. Nothing visible changed"
+    }
+}
 enum Settle {
     /// `seen`: the screen before the step, then each look since. A web page must also hold still once.
     static func again(_ seen: [String], page: Bool) -> Bool {

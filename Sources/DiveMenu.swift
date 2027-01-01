@@ -8,7 +8,7 @@ import Cocoa
 struct DiveMenuFacts {
     var useGrok = false, grok = 0, spend = "", reads = false, keyed: KeyMaker?, keyReady: Set<KeyMaker> = [], keyModel: [KeyMaker: String] = [:]
     var claude = "", draft = false, watching = false, screenBusy = false, live = false, working = false, voiceDetail = "", movie = false
-    var handsFree = false, mode = 0, readAny = false, tone = 0, model = "", used = "", useGPT = false, stricter = false, isolate = false, useOwn = false, ownModel = "", ownPlace = "", ownControl = false, replySize = 18.0, replyBack = 0, gpt = OpenAIClient.State.off, gptEmail = "", gptModels: [OpenAIRules.Model] = [], gptModel = "", tasks: [(id: Int, title: String, current: Bool)] = [], keeping = false, away = false, awayWords = "", routines: [String] = [], sharing = false, remembered = 0
+    var handsFree = false, mode = 0, readAny = false, tone = 0, model = "", used = "", useGPT = false, stricter = false, isolate = false, useOwn = false, ownModel = "", ownPlace = "", ownControl = false, replySize = 18.0, replyBack = 0, gpt = OpenAIClient.State.off, gptEmail = "", gptModels: [OpenAIRules.Model] = [], gptModel = "", tasks: [(id: Int, title: String, current: Bool)] = [], keeping = false, showSteps = false, away = false, awayWords = "", routines: [String] = [], sharing = false, remembered = 0
     /// Claude through Claude Code is the one in use.
     var plain: Bool { !useGPT && !useOwn && !useGrok && keyed == nil }
 }
@@ -16,7 +16,7 @@ struct DiveMenuFacts {
     var facts: () -> DiveMenuFacts
     var watch, record: (ScreenScope) -> Void
     var showLog, deleteLog: () -> Void
-    var write, useDraft, handsFree, read, showMovie, history, memory, mind, newTask, keepTasks, away, forgetTask, forgetAll, erase, connection, setup: () -> Void
+    var write, useDraft, handsFree, read, showMovie, history, memory, mind, newTask, keepTasks, away, showSteps, forgetTask, forgetAll, erase, connection, setup: () -> Void
     var runRoutine: (String) -> Void
     var openTask: (Int) -> Void
     var model: (String) -> Void
@@ -118,6 +118,7 @@ struct DiveMenuFacts {
         sub("Use This Mac", "cursorarrow.motionlines") { s in
             for (n, t) in modes.enumerated() { add(t, tick: f.mode == n, to: s) { [host] in host.mode(n) } }
             s.addItem(.separator()); add("Read Any App During Tasks", tick: f.readAny, to: s, host.readAny)
+            add("Show What It Is Doing", tick: f.showSteps, to: s, host.showSteps).subtitle = "The task, each step, and your words as you speak"
         }.subtitle = modes.indices.contains(f.mode) ? modes[f.mode] : ""
         m.addItem(.separator())
         add("New Task", "square.and.pencil", on: !f.live, host.newTask)

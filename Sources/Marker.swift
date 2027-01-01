@@ -5,7 +5,16 @@ import Cocoa
 @MainActor final class Marker {
     final class Art: NSView {
         var acting = false, words = "", flipX = false, flipY = false
-        static let side: CGFloat = 58, unit = side / 56, tip = CGPoint(x: 5.4, y: 50.6)
+        /// About the size of the system pointer. It was three times that and carried a name tag; while it works there is nothing to read now.
+        static let side: CGFloat = 22, unit = side / 56, tip = CGPoint(x: 5.4, y: 50.6), tagHeight: CGFloat = 18
+        static let fold = NSColor(srgbRed: 0.2, green: 0.21, blue: 0.23, alpha: 1), ink = NSColor(srgbRed: 0.02, green: 0.025, blue: 0.035, alpha: 1)
+        static let label: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 10, weight: .semibold), .foregroundColor: NSColor.white, .kern: 0.2]
+        /// The window it needs: the dart alone, or with the words of a question beside it.
+        static func size(_ words: String) -> NSSize {
+            guard !words.isEmpty else { return NSSize(width: side + 4, height: side + 4) }
+            let w = ceil((words as NSString).size(withAttributes: label).width) + 16
+            return NSSize(width: side + 4 + min(w, 200), height: side + 4)
+        }
         override var isFlipped: Bool { true }
         private func shape(_ pts: [(CGFloat, CGFloat)], _ origin: CGPoint) -> NSBezierPath {
             let p = NSBezierPath()
@@ -14,30 +23,32 @@ import Cocoa
                 let x = (q.0 - Self.tip.x) * Self.unit * (flipX ? -1 : 1), y = (q.1 - Self.tip.y) * Self.unit * (flipY ? -1 : 1), v = CGPoint(x: origin.x + x, y: origin.y + y)
                 if i == 0 { p.move(to: v) } else { p.line(to: v) }
             }
-            p.close(); p.lineJoinStyle = .miter; p.miterLimit = 6; return p
+            p.close(); p.lineJoinStyle = .miter; p.miterLimit = 8; return p
         }
         override func draw(_ dirty: NSRect) {
             let o = CGPoint(x: flipX ? bounds.maxX - 1 : 1, y: flipY ? 1 : bounds.maxY - 1)
-            let ink = NSColor(srgbRed: 0.02, green: 0.025, blue: 0.035, alpha: 1), bright = NSColor(srgbRed: 0.13, green: 0.14, blue: 0.155, alpha: 1), deep = ink
-            // Black, like the system arrow, so shape carries the difference: it dives down-left, is folded, about three times as large, has a wake and a name.
-            let dart = shape([(10, 46), (41.47, 33.63), (25.56, 30.44), (22.37, 14.53)], o), wake = shape([(31.07, 24.93), (42.26, 27.17), (45.45, 23.99), (34.25, 21.75), (32.01, 10.55), (28.83, 13.73)], o)
-            for (color, width) in [(ink, 5.2 as CGFloat), (NSColor.white, 3.8)] { color.setStroke(); for p in acting ? [dart, wake] : [dart] { p.lineWidth = width * Self.unit; p.stroke() } }
+            // A folded dart that dives down-left, so it is not taken for the system arrow, which points up-left and is black and white.
+            // Black, as the owner asked, with one half a shade lighter so the fold shows, and a hairline of white around it so it reads on any page.
+            // Hard corners, no shadow, no glow.
+            // Slimmer than before and with a shallower notch, so the point at the spot is the sharpest corner and there is no doubt where it points.
+            let dart = shape([(10, 46), (41.12, 31.86), (29.45, 26.55), (24.14, 14.88)], o), left = shape([(10, 46), (29.45, 26.55), (24.14, 14.88)], o), right = shape([(10, 46), (41.12, 31.86), (29.45, 26.55)], o)
+            Self.ink.setStroke(); dart.lineWidth = 3.8; dart.stroke(); NSColor.white.setStroke(); dart.lineWidth = 2.4; dart.stroke()   // the white edge is what shows on a black page
             if acting {
-                bright.setFill(); shape([(10, 46), (25.56, 30.44), (22.37, 14.53)], o).fill(); shape([(31.07, 24.93), (34.25, 21.75), (32.01, 10.55), (28.83, 13.73)], o).fill()
-                deep.setFill(); shape([(10, 46), (41.47, 33.63), (25.56, 30.44)], o).fill(); shape([(31.07, 24.93), (42.26, 27.17), (45.45, 23.99), (34.25, 21.75)], o).fill()
+                Self.fold.setFill(); left.fill(); Self.ink.setFill(); right.fill()
             } else {
-                deep.setFill(); dart.fill()
-                NSColor.white.setFill(); shape([(14.62, 41.38), (32.25, 34.45), (23.34, 32.66), (21.55, 23.75)], o).fill()
+                // A question: hollow. "Here, if you say yes."
+                NSColor.white.setFill(); dart.fill(); Self.ink.setStroke(); dart.lineWidth = 1.2; dart.stroke()
             }
-            let text = NSAttributedString(string: words, attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: NSColor.white]), size = text.size()
-            let w = min(size.width + 12, bounds.width - Self.side), box = NSRect(x: flipX ? bounds.maxX - Self.side - w : Self.side, y: flipY ? bounds.maxY - 20 : 0, width: w, height: 20).insetBy(dx: 0.5, dy: 0.5)
-            (acting ? deep : ink).setFill(); box.fill(); NSColor.white.setStroke(); NSBezierPath(rect: box).stroke()
-            text.draw(with: NSRect(x: box.minX + 6, y: box.minY + 3, width: w - 12, height: 14), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+            guard !words.isEmpty else { return }
+            let text = NSAttributedString(string: words, attributes: Self.label), size = text.size()
+            let w = min(ceil(size.width) + 16, bounds.width - Self.side - 4), box = NSRect(x: flipX ? bounds.maxX - Self.side - 4 - w : Self.side + 4, y: flipY ? bounds.maxY - Self.tagHeight : 0, width: w, height: Self.tagHeight).insetBy(dx: 0.5, dy: 0.5)
+            Self.ink.setFill(); box.fill(); NSColor.white.setStroke(); let edge = NSBezierPath(rect: box); edge.lineWidth = 1; edge.stroke()
+            text.draw(with: NSRect(x: box.minX + 7, y: box.minY + 2.5, width: w - 12, height: 13), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
         }
     }
     private let art = Art()
     private lazy var panel: NSPanel = {
-        let p = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 244, height: 76), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        let p = NSPanel(contentRect: NSRect(origin: .zero, size: Art.size("")), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         p.level = .screenSaver; p.isOpaque = false; p.backgroundColor = .clear; p.hasShadow = false; p.ignoresMouseEvents = true; p.hidesOnDeactivate = false; p.isReleasedWhenClosed = false
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]; p.sharingType = .readOnly   // visible over Screen Sharing; riftdrive leaves its own windows out when it reads
         art.setAccessibilityElement(false); p.setAccessibilityElement(false); p.contentView = art; return p
@@ -47,9 +58,10 @@ import Cocoa
         guard let first = NSScreen.screens.first else { return }
         let p = CGPoint(x: at.x, y: first.frame.maxY - at.y)
         guard let area = NSScreen.screens.first(where: { $0.frame.insetBy(dx: -1, dy: -1).contains(p) })?.frame else { hide(); return }
-        art.acting = acting; art.words = tag; art.flipX = p.x + 246 > area.maxX; art.flipY = p.y + 78 > area.maxY
+        let size = Art.size(tag)
+        art.acting = acting; art.words = tag; art.flipX = p.x + size.width + 2 > area.maxX; art.flipY = p.y + size.height + 2 > area.maxY
         // Two points clear of the exact spot, so the check of what is under it still sees the app.
-        panel.setFrameOrigin(NSPoint(x: art.flipX ? p.x - 246 : p.x + 2, y: art.flipY ? p.y - 78 : p.y + 2))
+        panel.setFrame(NSRect(origin: NSPoint(x: art.flipX ? p.x - size.width - 2 : p.x + 2, y: art.flipY ? p.y - size.height - 2 : p.y + 2), size: size), display: false)
         art.needsDisplay = true; panel.orderFrontRegardless()
     }
     private var timer: DispatchSourceTimer?, until = Double.infinity, shownAt = CGPoint.zero

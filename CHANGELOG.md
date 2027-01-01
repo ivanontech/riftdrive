@@ -2,6 +2,15 @@
 
 Newest first. The full notes of each version, with what was tested, are in [docs/releases](docs/releases).
 
+## 0.23.12
+What changed since 0.23.11. First published as 0.23.12 test 2, the same file:
+- The screen shows answers, questions and results only. It does not repeat your request, show your words as you speak, name each step or show what the AI says as it works. *Use This Mac > Show What It Is Doing* brings that back.
+- The AI model can wait until the screen holds still, instead of a fixed time and another look.
+- A plain answer from ChatGPT appears while it is written.
+- A smaller, black pointer, without the name tag while it works.
+- The bar changes the moment something changes.
+- The diagnostics log has timings, in numbers only.
+
 ## 0.23.11
 What changed since 0.23.10. First published as 0.23.11 test 4, the same file:
 - Needs the name "riftdrive" less: for half an hour after a reply it asks your AI model whether a sentence without the name was meant for it. A television clearly quieter than you does not get in the way.
