@@ -431,11 +431,13 @@ final class DivePanel: NSPanel {
     @objc private func closeCompose() { composing = false; layout() }   // keeps the typed text
     /// The menu belongs to this panel, so the panel must not move, resize or redraw while it is open: over a slow
     /// connection that can lose the click. Opened after the mouse event has fully ended, for the same reason.
-    private var menuOpen = false
+    private(set) var menuOpen = false
     private func showMenu() {
         guard !menuOpen else { return }
         menuOpen = true
-        DispatchQueue.main.async { [weak self] in
+        // Not on the main queue: a menu stays inside this call until it closes, and the main queue would stand still for that long. Answers, heard words and
+        // the task loop all come through it, so with the menu open for 20 seconds they came 20 seconds late. A block of the run loop leaves the queue free.
+        RunLoop.main.perform(inModes: [.default]) { [weak self] in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 let from = ProcessInfo.processInfo.systemUptime, picked = self.menu?().popUp(positioning: nil, at: NSPoint(x: self.orb.bounds.midX - 20, y: self.orb.bounds.maxY + 34), in: self.orb) ?? false

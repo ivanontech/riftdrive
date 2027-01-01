@@ -2,6 +2,27 @@
 
 Newest first. The full notes of each version, with what was tested, are in [docs/releases](docs/releases).
 
+## 0.23.13
+What changed since 0.23.12. First published as 0.23.13 test 5, the same file:
+- A sentence you say again after "heard you, but did nothing" is taken for certain, with a television on too.
+- What riftdrive took by its own rules is handed to the AI model as meant for it, so the model no longer answers it with nothing.
+- One such answer no longer makes riftdrive forget how loud you are, unless a voice as loud as yours is talking on.
+- Two sentences on screen, and a question at the end if there is one. The rest is behind More.
+- Claude Code is started ahead with the right text again, so a request in Go no longer has to start it anew.
+- The words in the picture of the screen are read only when the app says little about itself, when you ask about a picture, or when the AI model asks.
+- The AI model is told not to add a wait after every click.
+- It no longer asks "was that for me?". The AI model decides, and the bar says when nothing was done; saying it again is enough.
+- Fewer sentences are held back within three minutes after a reply or during a task: the AI model judges them, without the screen.
+- Thinking aloud becomes a brief: sentences that are no request are kept for a few minutes, and when you pause the AI model is asked once for what you want, its parts and what is missing. Nothing is done from it until you say "do it" or "send it to Hermes". "I have an idea" opens it on purpose.
+- More works at once, without the AI model: "go to Hermes", "bring up Safari", "page down", "scroll down a bit".
+- A scroll takes a place in the window that riftdrive's own panel does not cover, and on the part that scrolls.
+- The end of what you say is counted from your voice, not from the written words, when the room has been quiet since. About 0.8 seconds sooner.
+- An open riftdrive menu no longer holds back answers and heard words. Nothing is clicked or typed while it is open.
+- No wait of 2 seconds on every look while Watch is on.
+- In Go, the AI no longer writes commentary that is not shown.
+- Quitting an app that asks about unsaved work is given up after 4 seconds, not 15.
+- More timings in the diagnostics log, in numbers only.
+
 ## 0.23.12
 What changed since 0.23.11. First published as 0.23.12 test 2, the same file:
 - The screen shows answers, questions and results only. It does not repeat your request, show your words as you speak, name each step or show what the AI says as it works. *Use This Mac > Show What It Is Doing* brings that back.

@@ -13,6 +13,8 @@ typedef NS_ENUM(NSInteger, ConnectState) { ConnectMissing, ConnectSignedOut, Con
 @property(nonatomic,readonly,nullable) NSString *lastTrace;
 /// Numbers of the newest reply as Claude Code gave them: usage and cost, no text. nil when it gave none.
 @property(nonatomic,readonly,nullable) NSDictionary<NSString *,id> *lastUsage;
+/// The newest request went to a Claude Code that was already started and waiting.
+@property(nonatomic,readonly) BOOL lastWarm;
 + (BOOL)isSlow:(double)elapsed;
 - (void)connect:(NSString *)choice signIn:(BOOL)signIn completion:(void (^)(ConnectState, NSString *))completion;
 /// One request, one answer, no tools. The last value is YES once it may have left this Mac.

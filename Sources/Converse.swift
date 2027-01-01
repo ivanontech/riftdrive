@@ -91,6 +91,8 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
     var tickAt=0.0, facts="", stalls=0, stallMost=0.0
     /// When the sound of the last word ended, and how far behind it the written word came. For the log only.
     var soundAt:Double?, wordLag:Double?
+    /// Where on the sound's own clock the last written word ended, and whether this phrase was ended by the silence of the room. For the pace and the log.
+    var wordEnd:Double?, bySound=false
     var voice="", entryVoice=false, filledAt=0.0, latency=Latency(), handsFree=true, model="", lastSay="", connecting=false, modeChosen=false, hint="", hintAt = -100.0, shownAt=0.0, shownText="", replying=false, stoppedAt = -100.0
     var finals=[Voices.Word](), drafts=[Voices.Word](), mineLevel:Double?, spokeAt:Double?, heardFrom:Double?, typedAt:Double?, nearby=Crowd(), crowd=0, blurred=false, ear=StopEar(), stopBy="Stop button, shortcut or menu", renewing=false, renewed=false, renewals=[Double](), cardNote=""
     var ownerLevel:Double? { learned.level }
@@ -103,7 +105,7 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
     var planCard=false { didSet { if planCard != oldValue { shownAsk=nil } } }
     var backCard=false { didSet { if backCard != oldValue { shownAsk=nil } } }
     var others:Any?, intruder:(pid_t,Double)?
-    var lastReply="", overheard=false, doubts=Set<UInt64>(), doubtful=false, toneAt = -9.0, finishedAt:Double?
+    var lastReply="", overheard=false, likely=false, likelies=Set<UInt64>(), doubts=Set<UInt64>(), doubtful=false, toneAt = -9.0, finishedAt:Double?
     var needsResume=false, screenWasBusy=false, screenDone=false, quitBy=0.0, reading=false
     let client=SubscriptionClient(), queue=LocalQueue(), link=Link(), history=ActionHistory(), guide=PermissionGuide(), book=TaskBook(), mind=Mind(), screen=ScreenSession()
     lazy var agent=Agent(book:book)
@@ -111,7 +113,7 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
     lazy var menu=AppMenu(keys:keys,port:.live,stop:{ [weak self] in self?.cancel() },typed:{ [weak self] in self?.entry.stringValue ?? "" },controlOpen:{ [weak self] in self.map { $0.agent.busy || $0.screen.busy } ?? true })
     lazy var mindWindow=MindWindow(mind:mind,book:book)
     /// Working on open tasks while the owner is away, see Away. `ownerAt`: last time the owner said or asked something.
-    var ownerAt=ProcessInfo.processInfo.systemUptime, awayHold=false, awayBack:(id:Int,at:Double)?, awayIDs=[Int](), awayHands:(presses:UInt32,moves:UInt32)?, awayLook = -100.0, awayWhy="", awayStay:NSObjectProtocol?, guesses=Set<UInt64>()
+    var ownerAt=ProcessInfo.processInfo.systemUptime, awayHold=false, awayBack:(id:Int,at:Double)?, awayIDs=[Int](), awayHands:(presses:UInt32,moves:UInt32)?, awayLook = -100.0, awayWhy="", awayStay:NSObjectProtocol?, guesses=Set<UInt64>(), briefs=Set<UInt64>(), ideas=Ideas()
     var waitingSince=[UInt64:Double](), wasOnline=false, wentOff=0.0, lostTold=false
     lazy var historyWindow=HistoryWindow(history)
     lazy var dive:DiveMenu={ var h=menuHost(); h.forgetLevel={ [weak self] in guard let self else { return }; VoiceMemory.forget(); levelBefore=nil; learned=OwnLevel(); show("Forgotten. riftdrive learns again how loud you are from your next requests.") }; h.updates={ [weak self] in self?.menu.openUpdates() }; return DiveMenu(h) }()
@@ -256,7 +258,7 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
     /// Claude Code takes a moment to start, so it is started before the next request. It gets nothing until then.
     func warmUp() {
         guard brain == .claude, planOK, !quitting, client.connected else { return }
-        client.prepare(agent.mode == .chat ? Ask.chat : agent.mode == .ask ? Ask.control : Ask.go,model:model.isEmpty ? nil : model)
+        client.prepare(agent.usual,model:model.isEmpty ? nil : model)
     }
     @objc func cancel() {
         renewing=false
@@ -426,7 +428,7 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
             if n>0 { Diary.note("task","\(n) earlier question(s) set aside for a newer one"); shelve() }
         }
         if let issue=queue.add(q,voice:spoken,approve:true) { show(issue); return false }
-        if let k=queue.items.last?.key { waitingSince[k]=now; if spoken && overheard { doubts.insert(k) } }
+        if let k=queue.items.last?.key { waitingSince[k]=now; if spoken && overheard { doubts.insert(k); if likely { likelies.insert(k) } } }
         if let id=recover { recover=nil; book.offered(id) }   // a new request answers the question
         outcome=""; agent.dismiss()
         if queue.items.filter({ $0.state == .ready || $0.state == .sending }).count==1 { queue.resume(); if link.online { needsResume=false } }
@@ -512,10 +514,10 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
         guard planOK else { planCard = connected && link.online && (askPlan || (!queue.paused && queue.items.contains { $0.state == .ready })); return }
         guard let item=queue.claim(online:link.online,connected:connected,billing:true) else { return }
         if book.job==nil { book.begin(item.text) }
-        let guess=guesses.remove(item.key) != nil
-        if !guess { show(""); ownerAt=now; awayHold=false }; retry=nil   // what the owner may be reading stays, until it is known that the words were for riftdrive
-        let shaky=doubts.remove(item.key) != nil; if shaky { learner.doubt(item.text) }
-        agent.start(item.text,doubt:shaky,light:guess) { [weak self] result,reason in
+        let guess=guesses.remove(item.key) != nil, brief=briefs.remove(item.key) != nil
+        if !guess && !brief { show(""); ownerAt=now; awayHold=false }; retry=nil   // what the owner may be reading stays, until it is known that the words were for riftdrive
+        let shaky=doubts.remove(item.key) != nil, taken=likelies.remove(item.key) != nil; if shaky { learner.doubt(item.text) }
+        agent.start(item.text,doubt:shaky,likely:taken,light:guess || brief,idea:brief) { [weak self] result,reason in
             guard let self else { return }
             self.queue.resolve(item,outcome:result,reason:reason)
             guard result == .notSent else { return }
@@ -552,21 +554,22 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
             guard let self else { return }
             self.turns.notMine(at:self.now)
             // Only asked about: nothing was learned from it, so nothing is taken back.
-            if self.agent.light { self.nearby.heard(Turns.words(r).count,at:self.now); self.turns.talk(at:self.now,for:-1); self.paint("not for me, I think. If it was, start with “riftdrive”"); self.hintAt=self.now+4; return }
+            if self.agent.light { self.nearby.heard(Turns.words(r).count,at:self.now); self.turns.talk(at:self.now,for:-1); self.turns.remember(r,at:self.now); self.paint(Turns.againHint); self.hintAt=self.now+4; return }
             // Somebody else was talking: their words count as that, their loudness is forgotten, and listening without the name does not start again.
             self.nearby.heard(Turns.words(r).count,at:self.now); self.learned.wrong(words:Turns.words(r).count,at:self.now); if self.learned.worth==nil { VoiceMemory.undo(to:self.levelBefore,self.micCode) }; self.turns.talk(at:self.now,for:-1)
-            self.paint("that did not sound like it was for me")
+            self.turns.remember(r,at:self.now); self.paint(Turns.againHint); self.hintAt=self.now+4
         }
         agent.onChange={ [weak self] in self?.paintFace() }
         agent.narrate=showSteps
         // A plain answer is shown while it is still being written. The finished one replaces it.
-        gpt.onText={ [weak self] t in guard let self, self.agent.streams, self.agent.busy, let s=Ask.partial(t) else { return }; self.show(s,by:self.modelUsed ?? "",reply:true) }
+        gpt.onText={ [weak self] t in guard let self, self.agent.streams, self.agent.busy, let s=Ask.partial(t) else { return }; self.show(s,by:self.modelUsed ?? "",long:Brief.wantsLong(self.agent.asked),reply:true) }
         agent.say={ [weak self] in
             if let a=self?.agent, a.light, $0.isEmpty { return }
             // Nobody is there to answer: no window for talking without the name, and no newer reply.
-            if let self, self.agent.away { self.show($0,by:self.modelUsed ?? "",reply:true); return }
+            if let self, self.agent.away { self.show($0,by:self.modelUsed ?? "",long:false,reply:true); return }
             self?.lastSay=$0; if !$0.isEmpty { self?.lastReply=$0; self?.lastReplyAt=self?.now ?? 0 }; self?.show($0,by:self?.modelUsed ?? "",long:Brief.wantsLong(self?.agent.asked ?? ""),reply:true) }
         agent.needsSetup={ [weak self] in self?.setup.show(.act) }
+        agent.menuUp={ [weak self] in self?.face.menuOpen ?? false }
         agent.ownMenu={ [weak self] in self?.dive.listed() ?? [] }; agent.useOwn={ [weak self] in self?.dive.use($0) ?? .stopped }
         agent.releaseKeyboard={ [weak self] in self?.face.letGo() }
         agent.picture={ [weak self] in self?.screen.snapshot().map { ($0.image,$0.area,$0.owner) } }
@@ -580,7 +583,7 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
             // Counted for the task that asked, whatever happens to be open when the answer comes.
             let job=self.book.current, by=self.assistantNow, key=self.keyed, answer=done; if self.agent.away { Away.count() }
             let done:(String?,String?,Bool)->Void={ [weak self] text,issue,sent in
-                if let self, let text { Diary.note("task","answer: \(text.count) letters"+(by=="ChatGPT" ? (self.gpt.lastFirst.map { String(format:", first words after %.1f s",$0) } ?? "") : "")) }
+                if let self, let text { Diary.note("task","answer: \(text.count) letters"+(by=="ChatGPT" ? (self.gpt.lastFirst.map { String(format:", first words after %.1f s",$0) } ?? "") : by=="Claude" ? (self.client.lastWarm ? ", Claude Code was ready" : ", Claude Code had to start")+(self.client.lastModel.map { ", model "+$0.prefix(40) } ?? "") : "")) }
                 if let self, sent || text != nil {
                     let u:Used? = key != nil ? key?.lastUsed : by=="Grok" ? self.grok.lastUsed : by=="Your model" ? self.own.lastUsed : by=="ChatGPT" ? self.gpt.lastUsed : (self.client.lastUsage).map { Used.cli($0,model:$0["model"] as? String ?? "") }
                     self.book.meter(by,u,job:job)
@@ -989,7 +992,7 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
         spokeAt=startOf(zip(all,v.keep).filter { $0.1 }.map { $0.0 })
         finalWords=Voices.text(all[..<finals.count],v.keep[..<finals.count]); draft=Voices.text(all[finals.count...],v.keep[finals.count...]); mineLevel=v.level; blurred=v.blur; cut=v.keep[..<finals.count].filter { !$0 }.count
         if finalWords+"|"+draft != before {
-            if let e=all.last, e.to>=0, let t=feed?.heardAt(e.to) { soundAt=t; wordLag=now-t }
+            if let e=all.last, e.to>=0, let t=feed?.heardAt(e.to) { soundAt=t; wordLag=now-t; wordEnd=e.to } else { wordEnd=nil }
             if before=="|" { began=now }
             lastChange=now; if !draft.isEmpty { finishedAt=nil }
         }
@@ -1055,11 +1058,12 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
         // A question is on screen and this sounds like stop: end it there. Never a yes, and nothing is sent.
         if verdict != .stop, agent.card != nil || planCard || backCard, Turns.nearStop(text) { Diary.note("stop","close to a stop phrase while a question was on screen"); verdict = .stop }
         // How long it took: from the end of the last word's sound to now, and how far the written word was behind the sound. Numbers only.
-        let timing=soundAt.map { String(format:", decided %.1f s after the last word",now-$0) }.map { $0+(wordLag.map { String(format:", its text came %.1f s after its sound",$0) } ?? "") } ?? ""; soundAt=nil; wordLag=nil
+        let timing=soundAt.map { String(format:", decided %.1f s after the last word",now-$0) }.map { $0+(wordLag.map { String(format:", its text came %.1f s after its sound",$0) } ?? "")+(bySound ? ", ended by the silence of the room" : "") } ?? ""; soundAt=nil; wordLag=nil; wordEnd=nil; bySound=false
         do { let kind:String; switch verdict { case .stop: kind="stop"; case .ignore: kind="ignored"; case .summoned: kind="name only"; case .unsure: kind=turns.checks && !mixed ? "answered on the bar, nothing sent" : "unsure"; case .ask: kind=guessed ? "asking the assistant whether it was for riftdrive"+(agent.busy ? ", after this task" : "") : "taken"; case .more: kind="unfinished, waiting" }
             let w=Turns.words(text)   // numbers only, never the words
-            Diary.note("voice","\(kind), level "+(loud.map { String(format:"%+.0f dB",$0) } ?? (familiar ? "like before, not confirmed yet" : "not learned yet"))+", shape \(Turns.shape(w,busy:agent.busy)), \(w.count) words"+(windowOpen ? ", no name needed" : "")+(stricter && nearby.on(at:now) ? ", others talking" : "")+(mixed ? ", mixed with other talk" : "")+(agent.card != nil || planCard || backCard ? ", question on screen" : "")+(turns.why.isEmpty || kind=="taken" ? "" : ", because: "+turns.why)+(kind=="unsure" && !mixed && !turns.prompts ? (turns.missed ? ", said so on the bar" : ", not asked") : "")+timing,bad:kind=="unsure") }
+            Diary.note("voice","\(kind), level "+(loud.map { String(format:"%+.0f dB",$0) } ?? (familiar ? "like before, not confirmed yet" : "not learned yet"))+", shape \(Turns.shape(w,busy:agent.busy)), \(w.count) words"+(windowOpen ? ", no name needed" : "")+(stricter && nearby.on(at:now) ? ", others talking" : "")+(mixed ? ", mixed with other talk" : "")+(agent.card != nil || planCard || backCard ? ", question on screen" : "")+(turns.why.isEmpty || kind=="taken" ? "" : ", because: "+turns.why)+(kind=="unsure" && !mixed && turns.prompts ? ", said on the bar to say it again" : kind=="unsure" && !mixed ? (turns.missed ? ", said so on the bar" : ", nothing shown") : "")+timing,bad:kind=="unsure") }
         switch verdict { case .ignore,.unsure: if !mixed { learned.passed(heardAt,words:Turns.words(text).count,at:now) }; default: break }
+        if thinksAloud(verdict,text,mixed:mixed,from:from) { return }
         switch verdict {
         case .stop: spokenStop(text)
         case .ignore:                                         // background: nothing sent or done
@@ -1069,16 +1073,59 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
         case .more: paint("go on, I am listening")
         case .unsure:
             if turns.checks, !mixed { paint(Turns.heardYou(known:ownerLevel != nil,ready:windowOpen || plainOK)); hintAt=now+4 }      // shown for 8 s
-            else if mixed || turns.prompts { paint(mixed ? "someone else is talking as loud as you, please say it again" : learned.db==nil ? "was that for me? Say “yes”, and I learn how loud you are" : "not sure that was for me. Say “yes”, or say it again") }
+            else if mixed || turns.prompts { paint(mixed ? "someone else is talking as loud as you, please say it again" : Turns.againHint); hintAt=now+4 }
             else if turns.missed { paint(Turns.missedHint(other:turns.why=="another assistant is in front")); hintAt=now+4 }      // shown for 8 s
         case .ask(let q) where guessed: askIfMine(q)
         case .ask(let q):
             if let h=heardAt { learned.took(h,sure:repeated || Turns.confirms(Turns.words(text)) || text.range(of:Turns.name,options:.regularExpression) != nil,alone:alone,at:now); if let l=learned.worth { VoiceMemory.save(l,micCode) } }   // a stray first sentence must not set the level
             // Without the name, the assistant judges first whether it was meant for it. That is part of the same request.
-            // A yes to "was that for me?" settled it. The assistant does not ask that a second time.
-            overheard=text.range(of:Turns.name,options:.regularExpression)==nil && !(q != text && Turns.confirms(Turns.words(text)))
-            spoken(q,from:from); overheard=false
+            // Said twice by the owner's own voice, with nobody else as loud: that settles it, and nobody judges it again. A "yes" does not, since nothing was asked.
+            // Said again after "heard you, but did nothing": the bar promised to take it, so nobody judges it a second time. Until 0.23.13 test 4 it was judged
+            // again whenever a television was on, answered with nothing again, and the bar said the same again.
+            overheard=text.range(of:Turns.name,options:.regularExpression)==nil && !repeated
+            // riftdrive's own rules took it: the owner's loudness, nobody else as loud. The assistant is told so, and leaves it only if it is plainly for someone else.
+            likely=overheard && alone && !mixed && (loud ?? -100) >= Turns.close
+            spoken(q,from:from); overheard=false; likely=false
         }
+    }
+    // MARK: thinking aloud
+    /// Thinking aloud may be kept and asked about: never with Stricter While Others Talk, never while a question is on screen, and not for 90 s after the
+    /// assistant said that what it heard was not for riftdrive.
+    var ideaOK:Bool { handsFree && !stricter && connected && planOK && link.online && !remoteBusy && agent.card==nil && !planCard && !backCard && recover==nil && turns.guesses(at:now) }
+    /// True: the words were kept as a note, or ended the thinking, and nothing else is to be done with them.
+    func thinksAloud(_ verdict:Turns.Decision,_ text:String,mixed:Bool,from:Double?) -> Bool {
+        let taken:Bool, words:String
+        switch verdict { case .ask(let q): taken=true; words=q; case .unsure(let t): taken=false; words=t; default: return false }
+        guard !mixed, ideaOK, !(turns.checks && !taken) else { return false }
+        let named=text.range(of:Turns.name,options:.regularExpression) != nil
+        switch Ideas.command(words) {
+        case .begin(let rest):
+            ideas.begin(at:now); if let rest { _ = ideas.hear(rest,at:now) }
+            Diary.note("idea","opened by voice"); turns.talk(at:now,for:Turns.followUp); paint("thinking with you. Say “do it” or “send it to Hermes” when it is right"); hintAt=now+4; return true
+        case .drop where ideas.open || ideas.count>0:
+            Diary.note("idea","dropped, \(ideas.count) note(s)"); ideas.end(); paint("dropped"); return true
+        case .act where ideas.open || !ideas.unsent.isEmpty:
+            // The assistant has the brief in the conversation. Sentences it has not seen yet go along, so "do it" means all of it.
+            // Held-back words end it only when the owner opened it on purpose. Otherwise they stay held, as always.
+            guard taken || named || ideas.open else { return false }
+            let more=ideas.unsent; Diary.note("idea","ended with a request, \(ideas.count) note(s)"); ideas.end()
+            spoken(more.isEmpty ? words : words+"\n"+Ideas.aside(more),from:from); return true
+        default: break
+        }
+        // With the name it is a request, also in the middle of an idea.
+        if ideas.open, !named { if ideas.hear(words,at:now) { Diary.note("idea","note \(ideas.count), \(Turns.words(words).count) words"); paint("noted") }; return true }
+        // Not opened on purpose: only sentences that are no request and were held back until now. Whatever is taken as a request stays one.
+        if !taken, !agent.busy, turns.why=="plain statement", !lastReply.isEmpty, now-lastReplyAt<Turns.long, ideas.hear(words,at:now) { Diary.note("idea","kept a held sentence, \(ideas.count) so far"); return true }
+        return false
+    }
+    /// The owner has paused: one question without the screen, answered with a brief. No step can come of it.
+    func briefIfDue() {
+        guard phase == .listening, ideas.count>0 || ideas.open else { return }
+        let idle=draft.isEmpty && finalWords.isEmpty && !flushing && !agent.busy && ideaOK && !queue.paused && queue.items.allSatisfy { $0.state != .ready && $0.state != .sending }
+        guard let q=ideas.due(at:now,quiet:now-lastChange,idle:idle) else { return }
+        if let issue=queue.add(q,voice:true,approve:true) { Diary.note("idea","brief not asked: \(issue)",bad:true); return }
+        if let k=queue.items.last?.key { waitingSince[k]=now; doubts.insert(k); briefs.insert(k) }
+        Diary.note("idea","brief asked, \(ideas.count) note(s)"); pump()
     }
     /// Without the name, and perhaps not for riftdrive: the assistant judges it, as one request without the screen. If it was not, nothing stays of it.
     func askIfMine(_ q:String) {
@@ -1197,6 +1244,7 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
             Diary.note("action","takeover check: real \(r.real), moved \(r.moved), other program \(!by.isEmpty)"); show(r.words)
         }
         if tickAt>0, now-tickAt>1.5 { Diary.note("app",String(format:"stalled for %.1f s",now-tickAt),bad:true) }
+        briefIfDue()
         // Short stalls are what makes the bar feel sluggish. Counted here, written to the log when a task ends.
         if tickAt>0, now-tickAt>0.25 { stalls += 1; stallMost=max(stallMost,now-tickAt) }
         tickAt=now
@@ -1250,7 +1298,10 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
             else if !draft.isEmpty && now-lastChange>0.4 && Turns.isStop(finalWords+" "+draft) { spokenStop(finalWords+" "+draft); finishPhrase() }   // finished, so the next words do not join "stop"
             else if let s=ear.due(at:now) { spokenStop(s); finishPhrase() }
             else {
-                switch Pace.next(draft:!draft.isEmpty,words:!finalWords.isEmpty,flushing:flushing,quiet:now-lastChange,finished:finishedAt.map { now-$0 },
+                // Only in Hands-Free with the owner's level known: quieter than their voice by a clear margin, for the whole time.
+                let heard=handsFree ? wordEnd.flatMap { e in mineLevel.flatMap { Pace.hush(loudness,after:e,below:$0-Pace.under) } } : nil
+                if let heard, heard>Pace.silence, now-lastChange<=Pace.silence { bySound=true }
+                switch Pace.next(draft:!draft.isEmpty,words:!finalWords.isEmpty,flushing:flushing,quiet:now-lastChange,heard:heard,finished:finishedAt.map { now-$0 },
                                  unfinished:{ handsFree && Turns.dangling(finalWords+" "+draft) },
                                  command:{ handsFree && !agent.busy && agent.mode != .chat && Reply.local((finalWords+" "+draft).trimmingCharacters(in:.whitespaces),installed:{ Agent.app($0) != nil }) != nil }) {
                 case .finish: finishPhrase()

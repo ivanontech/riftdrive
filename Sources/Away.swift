@@ -9,7 +9,9 @@ enum Away {
     static let rest = 180.0                        // seconds without the owner's hand or words
     static let rounds = 25, daily = 100            // requests to the AI, for one task in one go and for one day
     static let tries = 2, pause = 1800.0, days = 7.0
-    static var on: Bool { get { UserDefaults.standard.bool(forKey: key) } set { UserDefaults.standard.set(newValue, forKey: key) } }
+    /// Off until the owner turns it on. From 0.23.13 test 2 to test 4 it was on from the start, and riftdrive began to use the Mac by itself after a few
+    /// minutes without the owner. That was a mistake. Whoever never touched the switch has it off again.
+    static var on: Bool { get { UserDefaults.standard.object(forKey: key) as? Bool ?? false } set { UserDefaults.standard.set(newValue, forKey: key) } }
 
     /// The task worked on last among those that can go on without the owner.
     static func pick(_ jobs: [Job], by service: String, now: Date = Date()) -> (job: Int, errand: Errand)? {
