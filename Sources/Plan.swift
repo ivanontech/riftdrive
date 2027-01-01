@@ -835,7 +835,7 @@ enum Ask {
     """
     static let overheard = """
     OVERHEARD, NOT CERTAIN: The current request came from an open microphone, without your name. It may have been said to another person, on the phone, or by a television, and words from a television may be mixed into it. Judge it by the conversation above: does it answer your last reply, continue the task, correct it, or ask for something you can do on this Mac?
-    If it was more likely meant for someone else, answer with nothing: in the JSON form an empty "say", no steps and "done":true; in plain form exactly NOT_FOR_ME. If you really cannot tell, do no steps and only ask "Was that for me?". If it was for you but some words do not fit, do no steps and ask back with what you understood: "Did you say ...?" Never do anything that is hard to undo on such a request without asking first.
+    If it was more likely meant for someone else, answer with nothing: in the JSON form an empty "say", no steps and "done":true; in plain form exactly NOT_FOR_ME. Never ask whether it was meant for you: the owner does not want that question in any wording. Decide. If you cannot tell and it asks for something you can do or answer, take it as meant for you. If you cannot tell and it asks for nothing, answer with nothing. If it was for you but some words do not fit, do no steps and ask back with what you understood: "Did you say ...?" Never do anything that is hard to undo on such a request without asking first.
 
     """
     static let slideHelp = """
@@ -862,6 +862,14 @@ enum Ask {
         let w = Turns.words(s); guard let f = w.first, w.count <= 12, Set(w).isDisjoint(with: ["but", "not", "no", "don", "except", "wait", "only", "first"]) else { return false }
         return ["yes", "yeah", "yep", "sure", "ok", "okay", "correct", "right"].contains(f) || ["go ahead", "do it", "do that", "please do", "that s right"].contains { w.joined(separator: " ").hasPrefix($0) }
     }
+    /// Asks whether the words were meant for riftdrive. The owner never wants to see that question. Only short replies: a long one is an answer.
+    static func whose(_ say: String) -> Bool {
+        guard say.count <= 240 else { return false }
+        return [#"(?i)\b(was|were|is|are) (that|this|it|those|you|these)( one| last one| message| request)?( said| meant| intended| addressed| directed)? ?(for|to|at) (me|riftdrive)\s*(,[^?.!]{0,60}|or [^?.!]{0,60}|to (do|handle|answer))?\?"#,
+                #"(?i)\b(are|were) you (talking|speaking) (to|with) me\b[^.!]*\?"#, #"(?i)\bdid you mean (me|that for me)\b[^.!]*\?"#,
+                #"(?i)\b(not sure|unsure|can['’]?t tell|cannot tell) (if|whether) (that|this|it|you)( was|['’]s| is| were)?( said| meant| intended| talking| speaking)? ?(for|to|at) me\b"#].contains { say.range(of: $0, options: .regularExpression) != nil }
+    }
+    static let decide = "You asked whether it was meant for you. The owner never wants that question. Decide now: if it asks for something you can do or answer, do it. If it asks for nothing, or is clearly talk with somebody else, answer with nothing."
     /// Only asks whether it may, and offers no choice.
     static func permission(_ say: String) -> Bool {
         say.contains("?") && say.range(of: #"(?i)\b((shall|should|may|can) i|do you want me to|would you like me to|want me to|is (it|that) (ok|okay|all right|alright)|ok(ay)? to|are you sure|(please|can you) confirm|ready for me to)\b"#, options: .regularExpression) != nil
@@ -918,6 +926,8 @@ extension Ask {
     static func partial(_ raw: String) -> String? {
         let t = raw.trimmingCharacters(in: .whitespacesAndNewlines); guard t.count >= 16 else { return nil }
         if t.hasPrefix("{") || t.hasPrefix("```") || t.contains("NEED_SCREEN") || t.contains("NOT_FOR_ME") { return nil }
+        // The start of "Was that for me?" is not shown either. A few more words settle whether it is that.
+        if whose(t) || t.count < 60 && t.range(of: #"(?i)^(was|were|is|are) (that|this|it|you)\b|^did you mean\b|^(sorry|hm+|i['’]m not sure|i am not sure|not sure)\b"#, options: .regularExpression) != nil { return nil }
         // A mark may still be coming at the end: capitals and underscores there are held back.
         var out = Substring(t); while let l = out.last, l.isUppercase || l == "_" { out.removeLast() }
         // Whole words only, so nothing jumps while a word is written.

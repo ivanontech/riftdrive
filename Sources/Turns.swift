@@ -101,7 +101,11 @@ struct Turns {
         let noisy = around && !(alone && (loud ?? -100) >= Turns.close)
         // Long talk from close by, or words only people say to each other: the owner is talking to somebody else. For a while nothing is guessed.
         let said=Turns.words(text), personal=why=="sounds like for a person" && !About.softly(said)
-        if (loud ?? -100) >= Turns.close, said.count>Turns.longest || personal { elseAt=time }
+        // Words people say to each other, while the owner is in the middle of working with riftdrive: a list of words cannot tell "did you get that one" said to
+        // riftdrive from the same said to a friend. It used to hold them back, ask the owner, and hold back everything else for a minute and a half. Now the
+        // assistant judges them, without the screen. Later than three minutes after a reply they stay on this Mac, as before.
+        let warmly = personal && (busy || (since ?? Turns.long) < Turns.warm)
+        if (loud ?? -100) >= Turns.close, said.count>Turns.longest || (personal && !warmly) { elseAt=time }
         // Without the name, in a conversation or up to half an hour after the last reply: the assistant is asked whether it was meant for it, without the
         // screen, instead of dropping the words. Only the owner's own loudness, a short sentence, nobody else talking, no question on screen.
         // Not held up by a running task: it is asked about when the task is over. Nor by "he" or "I said", which the owner says as often as a film does.
@@ -109,7 +113,7 @@ struct Turns {
         // quiet room a voice 5 dB down may as well be a television alone.
         let floor = around && alone ? Turns.close : Turns.closest
         if guess, !card, !other, !crowded, !noisy, alone, (loud ?? -100) >= floor, (2...Turns.longest).contains(said.count), !Turns.broadcast(said), !Turns.room(said),
-           let since, since < Turns.long, time-elseAt > Turns.elseLife, why=="plain statement" || (why=="sounds like for a person" && !personal) { guessed=true; askedText=""; asks=0; heldAt = -1000; return d.taken }
+           let since, since < Turns.long, time-elseAt > Turns.elseLife, why=="plain statement" || (why=="sounds like for a person" && (!personal || warmly)) { guessed=true; askedText=""; asks=0; heldAt = -1000; return d.taken }
         // Asking "was that for me?" after every sentence somebody says is noise. A request or an answer always gets the question. A plain sentence
         // gets it once a minute, so the owner is not left without a sign, and never while they talk to another assistant.
         let w=Turns.words(text), plain=Turns.shape(w,busy:busy)==0 && !(card && Turns.answer(w) != nil)
@@ -161,7 +165,9 @@ struct Turns {
     /// What the bar says while it listens. "Just talk" was wrong once the time after Talk had passed and the owner's level was still not known.
     /// The same with the level known: three minutes after the last reply a plain sentence is held back, and while another assistant is in front as well.
     static func idleHint(known:Bool,open:Bool,warm:Bool = true,other:Bool = false) -> String { other ? "start with “riftdrive”" : open || (known && warm) ? "just talk" : known ? "ask me, or start with “riftdrive”" : "start with “riftdrive”" }
-    static func missedHint(other:Bool) -> String { other ? "heard you. Another assistant is in front, so start with “riftdrive”" : "heard you, but not taken. Start with “riftdrive”" }
+    static func missedHint(other:Bool) -> String { other ? "heard you. Another assistant is in front, so start with “riftdrive”" : "heard you, but did nothing. Say it again, or start with “riftdrive”" }
+    /// Instead of "was that for me?". riftdrive never asks the owner that: it decides, and says how to go on if it was wrong.
+    static let againHint = "heard you, but did nothing. Say it again and I take it"
     private mutating func judge(_ text:String, began:Double, at time:Double, loud:Double?, busy:Bool, card:Bool,crowded:Bool,about:About?,since:Double?,around:Bool,alone:Bool,other:Bool,familiar:Bool) -> Decision {
         why=""; checks=false
         var raw=text.trimmingCharacters(in:.whitespacesAndNewlines), said=Turns.words(raw)
@@ -256,6 +262,8 @@ struct Turns {
         return about?.verdict(w,shape:Turns.shape(w,busy:busy)) != .elsewhere && (Turns.shape(w,busy:busy)>=2 || about?.shares(w) == true)
     }
     mutating func doubt(_ text:String,at time:Double) { unsureText=text; unsureAt=time; askedText=text; askedAt=time }   // so saying it again is recognised
+    /// The assistant did nothing with it. Saying it again takes it; a "yes" does not, because nothing was asked.
+    mutating func remember(_ text:String,at time:Double) { unsureText=text; unsureAt=time }
     func repeats(_ text:String,at time:Double) -> Bool { same(Turns.words(text),at:time) }
     static let close = -5.0, closest = -3.0, back = -11.0, stubLife = 8.0
     private var stub = "", stubAt = -1.0

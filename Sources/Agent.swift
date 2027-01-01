@@ -261,7 +261,7 @@ enum Sharing {
             guard await perform(.openApp(name), nil, t, commanded: false) != .over else { return }
         }
         var talking = idea || mode != .chat && light || mode != .chat && Reply.talk(request) && !book.midway(request) && !Outside.asksMine(request) && !barOn
-        var first: First? = report, nagged = false, tries = 0, same = 0, print = "", before: String?, expect: String?
+        var wondered = 0, first: First? = report, nagged = false, tries = 0, same = 0, print = "", before: String?, expect: String?
         while t.live {
             if away { guard awayMost > 0 else { book.add(.app, .checked, "Stopped here for now: enough requests for working alone."); return end(t, .waiting, "") }; awayMost -= 1 }
             if let d = detour { detour = nil; guard await perform(d, nil, t, commanded: false) != .over else { return } }
@@ -325,6 +325,12 @@ enum Sharing {
             if talking, !idea, reply.contains("NEED_SCREEN") { talking = false; continue }
             if talking && corrected && !idea { talking = false }
             if chat, reply.trimmingCharacters(in: CharacterSet.alphanumerics.inverted) == "NOT_FOR_ME" { say?(""); if corrected { continue }; end(t, .done, ""); return drop() }
+            // "Was that for me?" never reaches the owner. Sent back once; asked again, it did nothing and the bar says how to go on.
+            if chat, Ask.whose(reply) {
+                wondered += 1; Diary.note("assistant", "asked whether it was meant for it, " + (wondered == 1 ? "sent back once" : "not shown"))
+                if wondered == 1 || corrected { book.add(.app, .checked, Ask.decide); continue }
+                say?(""); end(t, .done, ""); return drop()
+            }
             if chat { book.add(.claude, .unverified, reply); say?(reply); if corrected { continue }; return end(t, .done, "") }
             let (plan, fault) = Reply.parse(reply)
             guard let plan else {
@@ -343,6 +349,11 @@ enum Sharing {
                 nagged = true; Diary.note("assistant", "answered a new request as already done; asked once more")
                 book.add(.app, .checked, "The owner asks for this now, as a new request, and nothing has been done for it yet. Do it now. If you cannot, say exactly why.")
                 continue
+            }
+            if plan.steps.isEmpty, Ask.whose(plan.say) {
+                wondered += 1; Diary.note("assistant", "asked whether it was meant for it, " + (wondered == 1 ? "sent back once" : "not shown"))
+                if wondered == 1 || corrected { book.add(.app, .checked, Ask.decide); continue }
+                say?(""); if acted > 0 { return end(t, .waiting, "") }; end(t, .done, ""); return drop()
             }
             // Which task this is. Decided once, before anything was done for it.
             // Alone it stays with the task it was given: another one may wait for the owner.

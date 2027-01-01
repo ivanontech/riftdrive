@@ -1,6 +1,6 @@
 # Privacy: what leaves your Mac
 
-This describes riftdrive 0.23.13 test 2. It follows [riftdrive.com/privacy](https://www.riftdrive.com/privacy), which was written for 0.23.6. New since then: Check for Updates asks GitHub, lines from older conversations can go along with a request, words without the name can go to your AI model to ask whether they were meant for riftdrive, and riftdrive can read its own menu and the menu bar.
+This describes riftdrive 0.23.13 test 3. It follows [riftdrive.com/privacy](https://www.riftdrive.com/privacy), which was written for 0.23.6. New since then: Check for Updates asks GitHub, lines from older conversations can go along with a request, words without the name can go to your AI model to ask whether they were meant for riftdrive, and riftdrive can read its own menu and the menu bar.
 
 - riftdrive works on your Mac. **We do not receive your requests, your screen, your memories or your keys.** There is no tracking.
 - **The AI company you choose does receive text from you**, and more of it than just your question.
@@ -17,6 +17,8 @@ Your words, the conversation, the task list, memories, skills and learning work 
 **Words without the name.** In the half hour after a reply, a sentence of up to 60 words about as loud as you, that may not be meant for riftdrive, goes to your AI model to ask whether it was. This conversation goes along, your screen does not. If it was not for riftdrive, it is not kept here. What the AI company keeps is up to its terms. *Stricter While Others Talk* turns this off, but then it also misses more of your requests.
 
 **Timings in the log.** The diagnostics log on your Mac now also says how long things took: from your last word to the decision, how far the written word was behind its sound, whether the phrase was ended by the silence of the room, how long a look waited for a newer picture, how long an answer was in letters, and when its first words came. Numbers only, never what was said or answered. The log stays on your Mac unless you send it to somebody.
+
+**Words that may not be for riftdrive.** riftdrive does not ask you whether a sentence was meant for it; your AI model judges that, without your screen. Since 0.23.13 this includes sentences that sound like said to a person ("are you coming too?"), but only within three minutes after a reply or while it works, at your own loudness, and not after the model said you were talking to somebody else, for a minute and a half. So a remark to somebody in the room can reach your AI provider then. *Stricter While Others Talk* turns the judging off.
 
 **Thinking aloud.** Sentences you say that are no request are kept for up to three minutes, on your Mac and only in memory; with "I have an idea", for up to five. When you pause, they go to your AI model as one request without the screen, with your conversation and, if *Send Along With Requests* is on, your memories, like any other request. A sentence from a television or another person that is as loud and clear as you can get in among them; the AI model is told to answer nothing when it is not an idea, and then nothing is kept. Sentences with a password or key that riftdrive recognizes are not kept. *Stricter While Others Talk* turns all of this off. The log notes how many sentences, never the words.
 

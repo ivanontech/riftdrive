@@ -3,8 +3,8 @@
 About ten minutes. You need a Mac with Apple silicon and macOS 26 or later.
 
 ## 1. Install
-1. Download the file ending in `.dmg` from the [0.23.13 test 2 page](https://github.com/ivanontech/riftdrive/releases/tag/v0.23.13-test2).
-2. Optional check: in Terminal, run `shasum -a 256 ~/Downloads/riftdrive-0.23.13-TEST2.dmg` and compare it with the number on the release page.
+1. Download the file ending in `.dmg` from the [0.23.13 test 3 page](https://github.com/ivanontech/riftdrive/releases/tag/v0.23.13-test3).
+2. Optional check: in Terminal, run `shasum -a 256 ~/Downloads/riftdrive-0.23.13-TEST3.dmg` and compare it with the number on the release page.
 3. Open the DMG, drag riftdrive to **Applications**, then eject the DMG.
 4. Open riftdrive from Applications. macOS asks once whether to open an app from the internet. **If macOS says that it is damaged or cannot be checked, stop.** Do not go around the warning; download it again from the releases page.
 
@@ -51,7 +51,7 @@ As soon as you allow Accessibility, riftdrive is in **Go** and does not ask befo
 | Claude Code not found | Install it, then **Check Again**, or **Choose File…** |
 | Not signed in | **Sign In…**, or run `claude` in Terminal and sign in there |
 | "The last download did not finish" | Quit riftdrive, open it again and retry |
-| "not sure that was for me" | Say "yes", or say it again closer to the Mac |
+| "heard you, but did nothing" | Say it again, or start with "riftdrive" |
 | It lets go of the mouse | You moved it. That is meant |
 | Talk obeys the television | Turn the TV off while you say your first request after Talk, choose **Stricter While Others Talk**, or use a headset |
 

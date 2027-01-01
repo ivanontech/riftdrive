@@ -2,8 +2,10 @@
 
 Newest first. The full notes of each version, with what was tested, are in [docs/releases](docs/releases).
 
-## 0.23.13 test 2
+## 0.23.13 test 3
 What changed since 0.23.12:
+- It no longer asks "was that for me?". The AI model decides, and the bar says when nothing was done; saying it again is enough.
+- Fewer sentences are held back within three minutes after a reply or during a task: the AI model judges them, without the screen.
 - Thinking aloud becomes a brief: sentences that are no request are kept for a few minutes, and when you pause the AI model is asked once for what you want, its parts and what is missing. Nothing is done from it until you say "do it" or "send it to Hermes". "I have an idea" opens it on purpose.
 - More works at once, without the AI model: "go to Hermes", "bring up Safari", "page down", "scroll down a bit".
 - A scroll takes a place in the window that riftdrive's own panel does not cover, and on the part that scrolls.

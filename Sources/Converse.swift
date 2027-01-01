@@ -554,10 +554,10 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
             guard let self else { return }
             self.turns.notMine(at:self.now)
             // Only asked about: nothing was learned from it, so nothing is taken back.
-            if self.agent.light { self.nearby.heard(Turns.words(r).count,at:self.now); self.turns.talk(at:self.now,for:-1); self.paint("not for me, I think. If it was, start with “riftdrive”"); self.hintAt=self.now+4; return }
+            if self.agent.light { self.nearby.heard(Turns.words(r).count,at:self.now); self.turns.talk(at:self.now,for:-1); self.turns.remember(r,at:self.now); self.paint(Turns.againHint); self.hintAt=self.now+4; return }
             // Somebody else was talking: their words count as that, their loudness is forgotten, and listening without the name does not start again.
             self.nearby.heard(Turns.words(r).count,at:self.now); self.learned.wrong(words:Turns.words(r).count,at:self.now); if self.learned.worth==nil { VoiceMemory.undo(to:self.levelBefore,self.micCode) }; self.turns.talk(at:self.now,for:-1)
-            self.paint("that did not sound like it was for me")
+            self.turns.remember(r,at:self.now); self.paint(Turns.againHint); self.hintAt=self.now+4
         }
         agent.onChange={ [weak self] in self?.paintFace() }
         agent.narrate=showSteps
@@ -1061,7 +1061,7 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
         let timing=soundAt.map { String(format:", decided %.1f s after the last word",now-$0) }.map { $0+(wordLag.map { String(format:", its text came %.1f s after its sound",$0) } ?? "")+(bySound ? ", ended by the silence of the room" : "") } ?? ""; soundAt=nil; wordLag=nil; wordEnd=nil; bySound=false
         do { let kind:String; switch verdict { case .stop: kind="stop"; case .ignore: kind="ignored"; case .summoned: kind="name only"; case .unsure: kind=turns.checks && !mixed ? "answered on the bar, nothing sent" : "unsure"; case .ask: kind=guessed ? "asking the assistant whether it was for riftdrive"+(agent.busy ? ", after this task" : "") : "taken"; case .more: kind="unfinished, waiting" }
             let w=Turns.words(text)   // numbers only, never the words
-            Diary.note("voice","\(kind), level "+(loud.map { String(format:"%+.0f dB",$0) } ?? (familiar ? "like before, not confirmed yet" : "not learned yet"))+", shape \(Turns.shape(w,busy:agent.busy)), \(w.count) words"+(windowOpen ? ", no name needed" : "")+(stricter && nearby.on(at:now) ? ", others talking" : "")+(mixed ? ", mixed with other talk" : "")+(agent.card != nil || planCard || backCard ? ", question on screen" : "")+(turns.why.isEmpty || kind=="taken" ? "" : ", because: "+turns.why)+(kind=="unsure" && !mixed && !turns.prompts ? (turns.missed ? ", said so on the bar" : ", not asked") : "")+timing,bad:kind=="unsure") }
+            Diary.note("voice","\(kind), level "+(loud.map { String(format:"%+.0f dB",$0) } ?? (familiar ? "like before, not confirmed yet" : "not learned yet"))+", shape \(Turns.shape(w,busy:agent.busy)), \(w.count) words"+(windowOpen ? ", no name needed" : "")+(stricter && nearby.on(at:now) ? ", others talking" : "")+(mixed ? ", mixed with other talk" : "")+(agent.card != nil || planCard || backCard ? ", question on screen" : "")+(turns.why.isEmpty || kind=="taken" ? "" : ", because: "+turns.why)+(kind=="unsure" && !mixed && turns.prompts ? ", said on the bar to say it again" : kind=="unsure" && !mixed ? (turns.missed ? ", said so on the bar" : ", nothing shown") : "")+timing,bad:kind=="unsure") }
         switch verdict { case .ignore,.unsure: if !mixed { learned.passed(heardAt,words:Turns.words(text).count,at:now) }; default: break }
         if thinksAloud(verdict,text,mixed:mixed,from:from) { return }
         switch verdict {
@@ -1073,14 +1073,14 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
         case .more: paint("go on, I am listening")
         case .unsure:
             if turns.checks, !mixed { paint(Turns.heardYou(known:ownerLevel != nil,ready:windowOpen || plainOK)); hintAt=now+4 }      // shown for 8 s
-            else if mixed || turns.prompts { paint(mixed ? "someone else is talking as loud as you, please say it again" : learned.db==nil ? "was that for me? Say “yes”, and I learn how loud you are" : "not sure that was for me. Say “yes”, or say it again") }
+            else if mixed || turns.prompts { paint(mixed ? "someone else is talking as loud as you, please say it again" : Turns.againHint); hintAt=now+4 }
             else if turns.missed { paint(Turns.missedHint(other:turns.why=="another assistant is in front")); hintAt=now+4 }      // shown for 8 s
         case .ask(let q) where guessed: askIfMine(q)
         case .ask(let q):
             if let h=heardAt { learned.took(h,sure:repeated || Turns.confirms(Turns.words(text)) || text.range(of:Turns.name,options:.regularExpression) != nil,alone:alone,at:now); if let l=learned.worth { VoiceMemory.save(l,micCode) } }   // a stray first sentence must not set the level
             // Without the name, the assistant judges first whether it was meant for it. That is part of the same request.
-            // A yes to "was that for me?" settled it. The assistant does not ask that a second time.
-            overheard=text.range(of:Turns.name,options:.regularExpression)==nil && !(q != text && Turns.confirms(Turns.words(text)))
+            // Said twice by the owner's own voice, with nobody else as loud: that settles it, and nobody judges it again. A "yes" does not, since nothing was asked.
+            overheard=text.range(of:Turns.name,options:.regularExpression)==nil && !(repeated && alone && (loud ?? -100) >= Turns.close)
             spoken(q,from:from); overheard=false
         }
     }
