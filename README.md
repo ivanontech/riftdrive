@@ -215,4 +215,6 @@ Nothing here takes away rights the law gives you.
 ## More
 [Build it](docs/BUILD.md) · [Report a problem](SECURITY.md) · [Third-party material](THIRD-PARTY.md)
 
+News and questions: [@riftdrive on X](https://x.com/riftdrive). If riftdrive is useful to you, a star on this page helps other Mac users find it.
+
 License of the code: [Apache License 2.0](LICENSE)
