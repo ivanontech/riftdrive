@@ -8,6 +8,9 @@ import Network
     private(set) var state = State.off, models: [OpenAIRules.Model] = [], lastModel: String?, message = ""
     /// Codes from the newest failure, for the diagnostics log. No sentences.
     private(set) var lastTrace: String?, lastUsed: Used?
+    /// Seconds until the first words of the last answer came, for the log. And the answer so far, at most ten times a second.
+    private(set) var lastFirst: Double?
+    var onText: ((String) -> Void)?
     private var record: OpenAIRecord, work: Task<Void, Never>?, turn = 0, door: Door?, renewing: Task<String?, Never>?
     private let file = SafeFile(name: "openai.json", limit: 200_000), web = Web()
     var busy: Bool { work != nil }
@@ -83,7 +86,7 @@ import Network
     func ask(_ prompt: String, system: String, _ done: @escaping (String?, String?, Bool) -> Void) {
         guard work == nil else { return done(nil, "Busy. Nothing was sent.", false) }
         guard state == .ready else { return done(nil, "ChatGPT is not connected.", false) }
-        turn += 1; let id = turn; lastTrace = nil; lastUsed = nil
+        turn += 1; let id = turn; lastTrace = nil; lastUsed = nil; lastFirst = nil
         work = Task {
             let r = await self.answer(prompt, system)
             guard self.turn == id else { return }
@@ -106,7 +109,13 @@ import Network
                 let why = OpenAIRules.Refusal(Self.object(d) ?? [:], status: status, place: "before a reply"); lastTrace = why.trace + Self.number(reply)
                 return (nil, why.words, !why.refused)   // a clear refusal was not answered, so it may be tried again by hand
             }
-            for try await l in bytes.lines { s.line(l); if s.done || s.refusal != nil { break } }
+            let began = ProcessInfo.processInfo.systemUptime; var told = began, n = 0
+            for try await l in bytes.lines {
+                s.line(l); if s.done || s.refusal != nil { break }
+                guard s.text.count != n else { continue }; n = s.text.count
+                let at = ProcessInfo.processInfo.systemUptime; if lastFirst == nil { lastFirst = at - began }
+                if at - told >= 0.1 { told = at; onText?(s.text) }
+            }
             lastUsed = s.used
             if let why = s.refusal { lastTrace = why.trace + Self.number(reply); return (nil, why.words, !(why.refused && s.text.isEmpty)) }
         } catch {

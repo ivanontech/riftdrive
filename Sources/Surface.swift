@@ -12,8 +12,11 @@ struct DiveFace: Equatable {
         var watching = false, recording = false, choosing = false
         var looking = "", acting = false, yielding = false, doing = "", yourTurn = false, paused = false, hint = ""            // looking: the app being read
         var level = 0.0, outcome = "", alert = ""                     // level: microphone input, 0 to 1
+        var steps = true                                              // the owner wants each step named on the bar
+        var hearing = ""                                              // the owner's words as they are heard
         var task = ""                                                 // what is being worked on, in the owner's words
     }
+    var aloud: String?
     var button = Button.talk, label = "Talk", line = "", micOn = false, level = 0.0, busy = false, wave = RiftWave.Mode.idle
 
     static func make(_ f: Facts) -> DiveFace {
@@ -30,16 +33,25 @@ struct DiveFace: Equatable {
         o.wave = f.yourTurn ? .turn : f.acting ? .working : o.busy ? .thinking : o.micOn ? .listening : .idle
         var parts: [String] = []
         if f.listening { if o.label != "Mic on" { parts.append("Mic on") } } else if f.checking || f.starting { parts.append("Mic still off") }
-        if !f.asking.isEmpty { parts.append(f.slow ? "still waiting for \(f.assistant)" : "asked \(f.assistant)") }
+        if !f.asking.isEmpty { if f.slow { parts.append("still waiting for \(f.assistant)") } else if f.steps { parts.append("asked \(f.assistant)") } }
         if f.recording { parts.append("saving your screen to a file") } else if f.watching { parts.append("seeing 1 window or display") }
-        if f.yielding { parts.append("goes on when it rests") } else if f.acting { parts.append(f.doing.isEmpty ? "using the mouse or keyboard" : f.doing) } else if !f.looking.isEmpty { parts.append("reading \(f.looking)") }
+        if f.yielding { parts.append("goes on when it rests") } else if f.acting { if f.steps { parts.append(f.doing.isEmpty ? "using the mouse or keyboard" : f.doing) } } else if !f.looking.isEmpty { if f.steps { parts.append("reading \(f.looking)") } }
         if f.paused { parts.append("paused, not touching your Mac") }
         if parts.isEmpty && !live && !f.stopping { parts = f.outcome.isEmpty ? [] : [f.outcome] }
         else if parts == ["Mic on"] || (parts.isEmpty && f.listening), !f.hint.isEmpty { parts.append(f.hint) }
+        if f.listening, !f.hearing.isEmpty { parts.removeAll { $0 == f.hint }; parts.append(f.hearing) }
         if !f.alert.isEmpty { parts = [f.alert] }
         let s = parts.joined(separator: " · ")
         o.line = s.prefix(1).uppercased() + s.dropFirst()
+        // VoiceOver still hears each step: somebody who cannot see the pointer move has no other sign of what is being done.
+        if !f.steps { var g = f; g.steps = true; o.aloud = make(g).spoken }
         return o
+    }
+    /// The last words of what is being said, whole words, in quotes.
+    static func tail(_ s: String, _ most: Int = 44) -> String {
+        let w = s.split(whereSeparator: \.isWhitespace); var out: [Substring] = [], n = 0
+        for x in w.reversed() { if n + x.count + 1 > most, !out.isEmpty { break }; out.insert(x, at: 0); n += x.count + 1 }
+        return "“" + (out.count < w.count ? "… " : "") + out.joined(separator: " ") + "”"
     }
     /// A request as a title for the bar: its first words, whole words only.
     static func short(_ s: String, _ most: Int = 22) -> String {
@@ -48,7 +60,7 @@ struct DiveFace: Equatable {
         if out.isEmpty { out = String(t.prefix(most)) }
         return out.prefix(1).uppercased() + out.dropFirst() + "…"
     }
-    var spoken: String { (button == .talk && label == "Talk" ? "Ready, microphone off" : label) + (line.isEmpty ? "" : ". " + line) }
+    var spoken: String { aloud ?? (button == .talk && label == "Talk" ? "Ready, microphone off" : label) + (line.isEmpty ? "" : ". " + line) }
 }
 
 /// `accent` is for shapes; `solidBlue` is a step darker, because white words sit on it.

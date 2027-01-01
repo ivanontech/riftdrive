@@ -243,6 +243,10 @@ enum Sharing {
     private func onLane<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T { await withCheckedContinuation { c in lane.async { c.resume(returning: work()) } } }
 
     private var hangUp: (() -> Void)?   // releases the loop when Stop drops Claude's answer
+    /// A plain answer is being waited for, so its words may be shown as they arrive. Not for steps, and not for words that may be for somebody else.
+    private(set) var streams = false
+    /// The owner wants to see each step and what the assistant says along with it. Set by the app; off unless the owner turns it on.
+    var narrate = true
 
     // MARK: The loop
     private func loop(_ t: StopToken, _ report: @escaping First) async {
@@ -295,8 +299,10 @@ enum Sharing {
             let (reply, issue, sent) = await withCheckedContinuation { (c: CheckedContinuation<(String?, String?, Bool), Never>) in
                 guard let ask else { return c.resume(returning: (nil, "No assistant is connected.", false)) }
                 let once = Once(c); hangUp = { once.end((nil, "Stopped", true)) }
+                streams = chat && !away   // also for words without the name: a mark that they were not for riftdrive is never shown, see Ask.partial
                 ask(text, talking ? Ask.talk : chat ? Ask.chat : mode == .ask ? Ask.control : Ask.go) { once.end(($0, $1, $2)) }
             }
+            streams = false
             guard t.live else { return }
             hangUp = nil
             guard let reply else {
@@ -354,7 +360,9 @@ enum Sharing {
                 reasked.insert(acted); Diary.note("assistant", "asked for permission again, sent back once")
                 book.add(.app, .checked, "You asked: “\(Sight.line(plan.say, 300))” \(why)"); continue
             }
-            if !plan.say.isEmpty { book.add(.claude, .unverified, plan.say); say?(plan.say) }
+            // What it says along with steps is its own running commentary: "Opening Mail", "Now I click Send". It is kept for the conversation, and shown only if
+            // the owner wants to see the steps. Shown always: an answer, a question, and what it says when it is blocked, which come without steps.
+            if !plan.say.isEmpty { book.add(.claude, .unverified, plan.say); if narrate || plan.steps.isEmpty || plan.blocked { say?(plan.say) } }
             if corrected { continue }
             // More to do, by its own words or its own list, but no step in the reply. Ending here looked like "Done" in the middle of the work.
             let open = listed ? (book.job?.todo ?? []).filter { !$0.done }.map(\.text) : []
@@ -423,7 +431,8 @@ enum Sharing {
             }
             guard t.live else { return }
             // The reply was written before its steps ran. Only steps that were checked by themselves may end the task here.
-            if plan.done && whole && !corrected && sure { if over(t, .done, .done, proof: book.errand?.last ?? "") { nagged = false; same = 0; print = ""; continue }; return }
+            // Its last words came with the last steps. Those ran and were checked, so now they are the result.
+            if plan.done && whole && !corrected && sure { if !narrate, !plan.say.isEmpty { say?(plan.say) }; if over(t, .done, .done, proof: book.errand?.last ?? "") { nagged = false; same = 0; print = ""; continue }; return }
             if plan.done, whole, !corrected, (book.job?.todo ?? []).allSatisfy(\.done), Ask.foretold(plan, look.sight, request) { expect = plan.proof }
             if plan.done && whole && !corrected { book.add(.app, .checked, "Those steps ran. Check the newest SCREEN now and give the final answer from what it shows.") }
             try? await Task.sleep(nanoseconds: 350_000_000)
@@ -634,7 +643,7 @@ enum Sharing {
         set(.acting, words)
         // With whole-Mac access the pointer really travels, so the black dart goes with it. Otherwise it marks the control.
         let travels: Bool = own ? false : { switch step { case .click, .move, .drag, .nudge: return Hands.whole; default: return false } }()
-        if travels { marker.follow("riftdrive") } else if let spot { marker.show(at: spot, acting: true, tag: "riftdrive") }
+        if travels { marker.follow("") } else if let spot { marker.show(at: spot, acting: true, tag: "") }
         releaseKeyboard?()
         let began = now, did: Did
         if own { did = mine(step, item) } else { did = await act(step, item, other, look, t) }
@@ -738,9 +747,22 @@ enum Sharing {
     }
     private func act(_ s: Step, _ a: Item?, _ b: Item?, _ look: Look?, _ t: StopToken) async -> Did {
             switch s {
-        case .wait(let n):
-            for _ in 0..<Int(n * 10) { guard t.live else { return .stopped }; try? await Task.sleep(nanoseconds: 100_000_000) }
-            return .sent("Waited")
+        case .wait(let n, let still):
+            // Only the app that was just read for this step is looked at again, and nothing of it is sent or kept.
+            guard still, let look, look.pid != 0, target?.processIdentifier == look.pid, let app = target else {
+                for _ in 0..<Int(n * 10) { guard t.live else { return .stopped }; try? await Task.sleep(nanoseconds: 100_000_000) }
+                return .sent("Waited")
+            }
+            let pid = look.pid, name = app.localizedName ?? "", bundle = app.bundleIdentifier ?? "", began = now
+            var w = Waiting(look.sight.digest), next = Waiting.every
+            while now - began < n {
+                guard t.live else { return .stopped }; try? await Task.sleep(nanoseconds: 100_000_000)
+                guard now - began >= next else { continue }; next += Waiting.every
+                let d = await onLane { Eyes.look(pid: pid, app: name, bundle: bundle, words: [], token: t) }.sight.digest
+                guard t.live else { return .stopped }
+                if w.seen(d, at: now - began) { Diary.note("task", String(format: "wait ended early: %.1f of %.0f s", now - began, n)); return .sent(Waiting.report(now - began, of: n, early: true, changed: true)) }
+            }
+            return .sent(Waiting.report(n, of: n, early: false, changed: w.changed))
         case .openApp(let name): return await launch(name, t)
         case .quitApp(let name): return await quit(name, t)
         case .nudge(let n): return await onLane { Hands.nudge(n, t) }
