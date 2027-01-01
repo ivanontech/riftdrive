@@ -2,8 +2,17 @@
 
 Newest first. The full notes of each version, with what was tested, are in [docs/releases](docs/releases).
 
-## 0.23.12 test 2
-What changed since 0.23.11:
+## 0.23.13 test 1
+What changed since 0.23.12:
+- The end of what you say is counted from your voice, not from the written words, when the room has been quiet since. About 0.8 seconds sooner.
+- An open riftdrive menu no longer holds back answers and heard words. Nothing is clicked or typed while it is open.
+- No wait of 2 seconds on every look while Watch is on.
+- In Go, the AI no longer writes commentary that is not shown.
+- Quitting an app that asks about unsaved work is given up after 4 seconds, not 15.
+- More timings in the diagnostics log, in numbers only.
+
+## 0.23.12
+What changed since 0.23.11. First published as 0.23.12 test 2, the same file:
 - The screen shows answers, questions and results only. It does not repeat your request, show your words as you speak, name each step or show what the AI says as it works. *Use This Mac > Show What It Is Doing* brings that back.
 - The AI model can wait until the screen holds still, instead of a fixed time and another look.
 - A plain answer from ChatGPT appears while it is written.

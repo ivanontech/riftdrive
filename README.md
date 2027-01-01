@@ -1,6 +1,6 @@
 # riftdrive
 
-> **This is the `next` branch, for test builds.** They have had less real use than the version most people should take. That one is **[0.23.12](https://github.com/ivanontech/riftdrive/releases/latest)**, described on the [main page](https://github.com/ivanontech/riftdrive). Nothing is different here at the moment: 0.23.12 is the same file as [0.23.12 test 2](docs/releases/0.23.12-test2.md). [What's changed](CHANGELOG.md) lists all versions.
+> **This is the `next` branch, for test builds.** They have had less real use than the version most people should take. That one is **[0.23.12](https://github.com/ivanontech/riftdrive/releases/latest)**, described on the [main page](https://github.com/ivanontech/riftdrive). What is different here: [0.23.13 test 1](docs/releases/0.23.13-test1.md), and [What's changed](CHANGELOG.md) for all versions. The rest of this page was written for 0.23.11.
 
 A voice-first assistant for the Mac. Press Talk, say what you want, and it works in your apps with the AI model you choose. It costs nothing and needs no riftdrive key. **You bring your own AI account.**
 

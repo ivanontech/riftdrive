@@ -86,7 +86,11 @@ enum Sharing {
     private var session: Set<String> = [], allowed: [Int: Set<String>] = [:], redo: [Step]?, unsent: First?, request = "", corrected = false, reading = false
     /// riftdrive's own menu as a list, and one line of it being used. The second gives back what happened.
     var ownMenu: (() -> [Item])?, useOwn: ((Item) -> Did)?
+    /// True while the owner has riftdrive's menu open.
+    var menuUp: (() -> Bool)?
     private var barOn = false, opened: pid_t?   // the menu bar is listed in this task; the app whose icon was clicked last
+    /// Seconds this round waited for a newer picture, for the log.
+    private var waited = 0.0
     private var frontSince = 0.0, last: NSRunningApplication?, baseline: UInt32 = 0
     private let me = ProcessInfo.processInfo.processIdentifier, own = Bundle.main.bundleIdentifier ?? ""
     private var now: Double { ProcessInfo.processInfo.systemUptime }
@@ -95,7 +99,8 @@ enum Sharing {
         self.book = book
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] n in
             let app = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-            MainActor.assumeIsolated { if let self, let app, app.processIdentifier != self.me { self.last = app; self.frontSince = self.now } }
+            // The same app coming forward again, as after each of riftdrive's own steps, is no reason to wait for a newer picture of it.
+            MainActor.assumeIsolated { if let self, let app, app.processIdentifier != self.me { if self.last?.processIdentifier != app.processIdentifier { self.frontSince = self.now }; self.last = app } }
         }
         if let f = NSWorkspace.shared.frontmostApplication, f.processIdentifier != me { last = f }
     }
@@ -293,14 +298,14 @@ enum Sharing {
             }
             let fence = "=====" + UUID().uuidString.prefix(12) + "====="
             let text = Ask.prompt(task: request, notes: (shareMemories ? book.past(for: request) : "") + book.context(for: request), memories: shareMemories ? memories?(request) ?? "" : "", steps: chat ? nil : acted, board: book.board(for: request, old: shareMemories), earlier: look.map { readings.text(now: $0.sight) } ?? "", todo: book.job?.todo ?? [], doubt: doubt, away: away, sight: look?.sight, apps: chat ? [] : Self.openApps(), fence: fence)
-            Diary.note("task", String(format: "round \(requests + 1): looked for %.1f s, sends \(text.count) letters", now - from))   // numbers only, to find out where slow rounds lose their time
+            Diary.note("task", String(format: "round \(requests + 1): looked for %.1f s\(waited > 0 ? String(format: " (%.1f s of it waiting for a newer picture)", waited) : ""), sends \(text.count) letters", now - from)); waited = 0   // numbers only, to find out where slow rounds lose their time
             set(.thinking, ""); requests += 1; unsent = nil
             let began = now
             let (reply, issue, sent) = await withCheckedContinuation { (c: CheckedContinuation<(String?, String?, Bool), Never>) in
                 guard let ask else { return c.resume(returning: (nil, "No assistant is connected.", false)) }
                 let once = Once(c); hangUp = { once.end((nil, "Stopped", true)) }
                 streams = chat && !away   // also for words without the name: a mark that they were not for riftdrive is never shown, see Ask.partial
-                ask(text, talking ? Ask.talk : chat ? Ask.chat : mode == .ask ? Ask.control : Ask.go) { once.end(($0, $1, $2)) }
+                ask(text, talking ? Ask.talk : chat ? Ask.chat : mode == .ask ? Ask.control : narrate ? Ask.go : Ask.quiet) { once.end(($0, $1, $2)) }
             }
             streams = false
             guard t.live else { return }
@@ -511,7 +516,7 @@ enum Sharing {
     private func pictureText(_ pid: pid_t, _ t: StopToken) async -> [SeenText] {
         guard !reading, picture?() != nil else { return [] }
         // Pictures arrive once a second. Wait until one can no longer show the app that was here before.
-        let left = 2.2 - (now - frontSince); if left > 0 { try? await Task.sleep(nanoseconds: UInt64(left * 1e9)) }
+        let left = 2.2 - (now - frontSince); if left > 0 { waited += left; try? await Task.sleep(nanoseconds: UInt64(left * 1e9)) }
         guard t.live, target?.processIdentifier == pid, let (image, area, owner) = picture?(), area != nil || owner == pid else { return [] }
         reading = true
         let top = NSScreen.screens.first?.frame.maxY ?? 0
@@ -646,6 +651,10 @@ enum Sharing {
         if travels { marker.follow("") } else if let spot { marker.show(at: spot, acting: true, tag: "") }
         releaseKeyboard?()
         let began = now, did: Did
+        // While the owner has riftdrive's own menu open, nothing is clicked or typed: a key press would go into that menu and could choose a line of it.
+        // Until this version the whole app stood still for as long as the menu was open; now only the hands do.
+        if menuUp?() == true { Diary.note("action", "riftdrive's menu is open, waiting until it closes"); while menuUp?() == true { guard t.live else { return .over }; try? await Task.sleep(nanoseconds: 100_000_000) }; try? await Task.sleep(nanoseconds: 300_000_000) }
+        guard t.live else { return .over }
         if own { did = mine(step, item) } else { did = await act(step, item, other, look, t) }
         if let i = item, i.from.hasPrefix(Outside.bar), let e = look?.parts[i.ref] { opened = AX.pid(e) }
         if travels && token === t { marker.linger() } else if token === t || token == nil { marker.hide() }
@@ -762,7 +771,7 @@ enum Sharing {
                 guard t.live else { return .stopped }
                 if w.seen(d, at: now - began) { Diary.note("task", String(format: "wait ended early: %.1f of %.0f s", now - began, n)); return .sent(Waiting.report(now - began, of: n, early: true, changed: true)) }
             }
-            return .sent(Waiting.report(n, of: n, early: false, changed: w.changed))
+            Diary.note("task", String(format: "wait lasted all %.0f s: ", n) + (w.changed ? "the screen was still changing" : "nothing visible changed")); return .sent(Waiting.report(n, of: n, early: false, changed: w.changed))
         case .openApp(let name): return await launch(name, t)
         case .quitApp(let name): return await quit(name, t)
         case .nudge(let n): return await onLane { Hands.nudge(n, t) }
@@ -808,8 +817,9 @@ enum Sharing {
             guard t.live else { return .stopped }
             guard a.terminate() else { return .refused("macOS would not ask it to quit.") }
         }
-        for _ in 0..<150 { if open.allSatisfy(\.isTerminated) { return .sent(Did.quit) }; guard t.live else { return .unsure("Stopped while it was quitting.") }; try? await Task.sleep(nanoseconds: 100_000_000) }
-        return .unsure("\(name) is still open. It may be asking about unsaved work.")
+        // Four seconds, not fifteen: an app that has not quit by then is nearly always asking about unsaved work, and the next look shows that question.
+        for _ in 0..<40 { if open.allSatisfy(\.isTerminated) { return .sent(Did.quit) }; guard t.live else { return .unsure("Stopped while it was quitting.") }; try? await Task.sleep(nanoseconds: 100_000_000) }
+        return .unsure("\(name) has not quit after 4 s. It may be asking about unsaved work, or still be closing. Look at SCREEN.")
     }
     private func launch(_ name: String, _ t: StopToken) async -> Did {
         let url = Self.app(name)

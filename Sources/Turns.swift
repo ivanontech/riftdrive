@@ -472,11 +472,26 @@ enum Pace {
     static let silence = 1.15, short = 0.8, settle = 0.25
     /// quiet: since the last change in the words. finished: since they were made final on request, nil if speech went on.
     static let thinking = 2.6      // silence allowed after words that cannot end a sentence
-    static func next(draft:Bool, words:Bool, flushing:Bool, quiet:Double, finished:Double?, unfinished:() -> Bool = { false }, command:() -> Bool) -> Next {
+    /// heard: for how long the room itself has been quiet since the last word ended, nil when that is not known. The written words come about a second
+    /// after their sound, so waiting for silence in the writing alone makes every request that much slower. With `heard`, the same silence is asked for,
+    /// counted from the voice. It can only make the end earlier, and never while there is any sound as loud as speech.
+    static func next(draft:Bool, words:Bool, flushing:Bool, quiet:Double, heard:Double? = nil, finished:Double?, unfinished:() -> Bool = { false }, command:() -> Bool) -> Next {
         if flushing { return .wait }
-        let enough = quiet > silence && (quiet > thinking || !unfinished())
+        let h = quiet > settle ? heard ?? 0 : 0
+        let enough = (quiet > silence || h > silence) && (quiet > thinking || h > thinking || !unfinished())
         if !draft { return words && (enough || (finished.map { $0 > settle } ?? false && quiet > settle && !unfinished())) ? .route : .wait }
         return enough || (quiet > short && command()) ? .finish : .wait
+    }
+    /// Seconds without a break in which the room was quieter than `below`, from `after` (on the clock of the sound) to the newest loudness that is known.
+    /// One slice of 20 ms as loud as speech starts the count again. nil: too little is known, so nothing is ended early.
+    static let under = 9.0, slack = 0.1
+    static func hush(_ levels:[Voices.Level], after:Double, below:Double) -> Double? {
+        guard let newest = levels.last?.at, newest > after + slack else { return nil }
+        var from = after + slack, n = 0
+        for l in levels.reversed() { if l.at <= after + slack { break }; n += 1; if l.db >= below { from = l.at; break } }
+        // Loudness comes every 20 ms. Gaps mean it was not measured, and then it is not known to have been quiet.
+        guard Double(n) >= (newest - (after + slack)) * 50 * 0.8 || from > after + slack else { return nil }
+        return max(0, newest - from)
     }
     /// The owner's usual loudness. One loud sentence must not turn their normal voice into background.
     static func level(_ old:Double?, _ new:Double) -> Double { old.map { $0 + (new - $0) * (new > $0 ? 0.15 : 0.4) } ?? new }

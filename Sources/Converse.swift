@@ -91,6 +91,8 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
     var tickAt=0.0, facts="", stalls=0, stallMost=0.0
     /// When the sound of the last word ended, and how far behind it the written word came. For the log only.
     var soundAt:Double?, wordLag:Double?
+    /// Where on the sound's own clock the last written word ended, and whether this phrase was ended by the silence of the room. For the pace and the log.
+    var wordEnd:Double?, bySound=false
     var voice="", entryVoice=false, filledAt=0.0, latency=Latency(), handsFree=true, model="", lastSay="", connecting=false, modeChosen=false, hint="", hintAt = -100.0, shownAt=0.0, shownText="", replying=false, stoppedAt = -100.0
     var finals=[Voices.Word](), drafts=[Voices.Word](), mineLevel:Double?, spokeAt:Double?, heardFrom:Double?, typedAt:Double?, nearby=Crowd(), crowd=0, blurred=false, ear=StopEar(), stopBy="Stop button, shortcut or menu", renewing=false, renewed=false, renewals=[Double](), cardNote=""
     var ownerLevel:Double? { learned.level }
@@ -567,6 +569,7 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
             if let self, self.agent.away { self.show($0,by:self.modelUsed ?? "",reply:true); return }
             self?.lastSay=$0; if !$0.isEmpty { self?.lastReply=$0; self?.lastReplyAt=self?.now ?? 0 }; self?.show($0,by:self?.modelUsed ?? "",long:Brief.wantsLong(self?.agent.asked ?? ""),reply:true) }
         agent.needsSetup={ [weak self] in self?.setup.show(.act) }
+        agent.menuUp={ [weak self] in self?.face.menuOpen ?? false }
         agent.ownMenu={ [weak self] in self?.dive.listed() ?? [] }; agent.useOwn={ [weak self] in self?.dive.use($0) ?? .stopped }
         agent.releaseKeyboard={ [weak self] in self?.face.letGo() }
         agent.picture={ [weak self] in self?.screen.snapshot().map { ($0.image,$0.area,$0.owner) } }
@@ -989,7 +992,7 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
         spokeAt=startOf(zip(all,v.keep).filter { $0.1 }.map { $0.0 })
         finalWords=Voices.text(all[..<finals.count],v.keep[..<finals.count]); draft=Voices.text(all[finals.count...],v.keep[finals.count...]); mineLevel=v.level; blurred=v.blur; cut=v.keep[..<finals.count].filter { !$0 }.count
         if finalWords+"|"+draft != before {
-            if let e=all.last, e.to>=0, let t=feed?.heardAt(e.to) { soundAt=t; wordLag=now-t }
+            if let e=all.last, e.to>=0, let t=feed?.heardAt(e.to) { soundAt=t; wordLag=now-t; wordEnd=e.to } else { wordEnd=nil }
             if before=="|" { began=now }
             lastChange=now; if !draft.isEmpty { finishedAt=nil }
         }
@@ -1055,7 +1058,7 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
         // A question is on screen and this sounds like stop: end it there. Never a yes, and nothing is sent.
         if verdict != .stop, agent.card != nil || planCard || backCard, Turns.nearStop(text) { Diary.note("stop","close to a stop phrase while a question was on screen"); verdict = .stop }
         // How long it took: from the end of the last word's sound to now, and how far the written word was behind the sound. Numbers only.
-        let timing=soundAt.map { String(format:", decided %.1f s after the last word",now-$0) }.map { $0+(wordLag.map { String(format:", its text came %.1f s after its sound",$0) } ?? "") } ?? ""; soundAt=nil; wordLag=nil
+        let timing=soundAt.map { String(format:", decided %.1f s after the last word",now-$0) }.map { $0+(wordLag.map { String(format:", its text came %.1f s after its sound",$0) } ?? "")+(bySound ? ", ended by the silence of the room" : "") } ?? ""; soundAt=nil; wordLag=nil; wordEnd=nil; bySound=false
         do { let kind:String; switch verdict { case .stop: kind="stop"; case .ignore: kind="ignored"; case .summoned: kind="name only"; case .unsure: kind=turns.checks && !mixed ? "answered on the bar, nothing sent" : "unsure"; case .ask: kind=guessed ? "asking the assistant whether it was for riftdrive"+(agent.busy ? ", after this task" : "") : "taken"; case .more: kind="unfinished, waiting" }
             let w=Turns.words(text)   // numbers only, never the words
             Diary.note("voice","\(kind), level "+(loud.map { String(format:"%+.0f dB",$0) } ?? (familiar ? "like before, not confirmed yet" : "not learned yet"))+", shape \(Turns.shape(w,busy:agent.busy)), \(w.count) words"+(windowOpen ? ", no name needed" : "")+(stricter && nearby.on(at:now) ? ", others talking" : "")+(mixed ? ", mixed with other talk" : "")+(agent.card != nil || planCard || backCard ? ", question on screen" : "")+(turns.why.isEmpty || kind=="taken" ? "" : ", because: "+turns.why)+(kind=="unsure" && !mixed && !turns.prompts ? (turns.missed ? ", said so on the bar" : ", not asked") : "")+timing,bad:kind=="unsure") }
@@ -1250,7 +1253,10 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
             else if !draft.isEmpty && now-lastChange>0.4 && Turns.isStop(finalWords+" "+draft) { spokenStop(finalWords+" "+draft); finishPhrase() }   // finished, so the next words do not join "stop"
             else if let s=ear.due(at:now) { spokenStop(s); finishPhrase() }
             else {
-                switch Pace.next(draft:!draft.isEmpty,words:!finalWords.isEmpty,flushing:flushing,quiet:now-lastChange,finished:finishedAt.map { now-$0 },
+                // Only in Hands-Free with the owner's level known: quieter than their voice by a clear margin, for the whole time.
+                let heard=handsFree ? wordEnd.flatMap { e in mineLevel.flatMap { Pace.hush(loudness,after:e,below:$0-Pace.under) } } : nil
+                if let heard, heard>Pace.silence, now-lastChange<=Pace.silence { bySound=true }
+                switch Pace.next(draft:!draft.isEmpty,words:!finalWords.isEmpty,flushing:flushing,quiet:now-lastChange,heard:heard,finished:finishedAt.map { now-$0 },
                                  unfinished:{ handsFree && Turns.dangling(finalWords+" "+draft) },
                                  command:{ handsFree && !agent.busy && agent.mode != .chat && Reply.local((finalWords+" "+draft).trimmingCharacters(in:.whitespaces),installed:{ Agent.app($0) != nil }) != nil }) {
                 case .finish: finishPhrase()

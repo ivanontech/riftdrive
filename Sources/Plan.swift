@@ -762,6 +762,8 @@ enum Ask {
     /// The same for Go, where riftdrive asks nothing before a step, so the assistant must know that a step is final.
     static let go = control.replacingOccurrences(of: "; the owner is asked for that one.", with: ". It goes out at once.")
         + "\nNo step is confirmed with the owner first. Whatever sends, pays, deletes, publishes, installs or signs happens the moment you choose it. Choose it when the request asks for it, and then do it without asking again. A yes from the owner counts for everything you asked about, to the end of the task, not for one part at a time."
+    /// Go, when the owner does not watch the steps: what would be said along with them is not shown, so it is not written either. That is most of a short reply.
+    static let quiet = go + "\nThe owner does not see \"say\" while steps run. In a reply with steps that is not \"done\":true, leave \"say\" empty. Write \"say\" when you answer, ask, report the result or cannot go on."
     static let control = """
     You are riftdrive. You operate the owner's Mac through the steps below, one small batch at a time, and you see the result before the next batch.
     Reply with exactly one JSON object and nothing else:
