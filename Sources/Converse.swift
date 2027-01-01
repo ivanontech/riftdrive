@@ -1084,7 +1084,7 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
     func askIfMine(_ q:String) {
         if let issue=queue.add(q,voice:true,approve:true) { paint("Not sent · "+issue); return }
         if let k=queue.items.last?.key { waitingSince[k]=now; doubts.insert(k); guesses.insert(k) }
-        paint(agent.busy ? "heard you. I look at that when this is done" : "checking if that was for me"); pump()
+        if agent.busy { paint("heard you. I look at that when this is done") } else if showSteps { paint("checking if that was for me") }; pump()
     }
     /// Words without the name would be taken now, or the assistant asked about them.
     var plainOK:Bool { let s=now-lastReplyAt; return !lastReply.isEmpty && (s<Turns.warm || (s<Turns.long && !stricter && connected && planOK && link.online && turns.guesses(at:now))) }

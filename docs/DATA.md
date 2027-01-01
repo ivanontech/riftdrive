@@ -1,6 +1,6 @@
 # Privacy: what leaves your Mac
 
-This describes riftdrive 0.23.12 test 1. It follows [riftdrive.com/privacy](https://www.riftdrive.com/privacy), which was written for 0.23.6. New since then: Check for Updates asks GitHub, lines from older conversations can go along with a request, words without the name can go to your AI model to ask whether they were meant for riftdrive, and riftdrive can read its own menu and the menu bar.
+This describes riftdrive 0.23.12 test 2. It follows [riftdrive.com/privacy](https://www.riftdrive.com/privacy), which was written for 0.23.6. New since then: Check for Updates asks GitHub, lines from older conversations can go along with a request, words without the name can go to your AI model to ask whether they were meant for riftdrive, and riftdrive can read its own menu and the menu bar.
 
 - riftdrive works on your Mac. **We do not receive your requests, your screen, your memories or your keys.** There is no tracking.
 - **The AI company you choose does receive text from you**, and more of it than just your question.

@@ -2,13 +2,12 @@
 
 Newest first. The full notes of each version, with what was tested, are in [docs/releases](docs/releases).
 
-## 0.23.12 test 1
+## 0.23.12 test 2
 What changed since 0.23.11:
+- The screen shows answers, questions and results only. It does not repeat your request, show your words as you speak, name each step or show what the AI says as it works. *Use This Mac > Show What It Is Doing* brings that back.
 - The AI model can wait until the screen holds still, instead of a fixed time and another look.
 - A plain answer from ChatGPT appears while it is written.
-- Your words show on the bar as you speak, with Hands-Free on.
-- The screen shows answers, questions and results, not each step or what the AI says as it works. *Use This Mac > Show Each Step* brings that back.
-- A smaller pointer, without the name tag while it works.
+- A smaller, black pointer, without the name tag while it works.
 - The bar changes the moment something changes.
 - The diagnostics log has timings, in numbers only.
 

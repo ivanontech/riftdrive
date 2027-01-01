@@ -118,7 +118,7 @@ struct DiveMenuFacts {
         sub("Use This Mac", "cursorarrow.motionlines") { s in
             for (n, t) in modes.enumerated() { add(t, tick: f.mode == n, to: s) { [host] in host.mode(n) } }
             s.addItem(.separator()); add("Read Any App During Tasks", tick: f.readAny, to: s, host.readAny)
-            add("Show Each Step", tick: f.showSteps, to: s, host.showSteps).subtitle = "On the bar, with what the AI says as it works"
+            add("Show What It Is Doing", tick: f.showSteps, to: s, host.showSteps).subtitle = "The task, each step, and your words as you speak"
         }.subtitle = modes.indices.contains(f.mode) ? modes[f.mode] : ""
         m.addItem(.separator())
         add("New Task", "square.and.pencil", on: !f.live, host.newTask)
