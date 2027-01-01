@@ -105,7 +105,7 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
     var planCard=false { didSet { if planCard != oldValue { shownAsk=nil } } }
     var backCard=false { didSet { if backCard != oldValue { shownAsk=nil } } }
     var others:Any?, intruder:(pid_t,Double)?
-    var lastReply="", overheard=false, doubts=Set<UInt64>(), doubtful=false, toneAt = -9.0, finishedAt:Double?
+    var lastReply="", overheard=false, likely=false, likelies=Set<UInt64>(), doubts=Set<UInt64>(), doubtful=false, toneAt = -9.0, finishedAt:Double?
     var needsResume=false, screenWasBusy=false, screenDone=false, quitBy=0.0, reading=false
     let client=SubscriptionClient(), queue=LocalQueue(), link=Link(), history=ActionHistory(), guide=PermissionGuide(), book=TaskBook(), mind=Mind(), screen=ScreenSession()
     lazy var agent=Agent(book:book)
@@ -428,7 +428,7 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
             if n>0 { Diary.note("task","\(n) earlier question(s) set aside for a newer one"); shelve() }
         }
         if let issue=queue.add(q,voice:spoken,approve:true) { show(issue); return false }
-        if let k=queue.items.last?.key { waitingSince[k]=now; if spoken && overheard { doubts.insert(k) } }
+        if let k=queue.items.last?.key { waitingSince[k]=now; if spoken && overheard { doubts.insert(k); if likely { likelies.insert(k) } } }
         if let id=recover { recover=nil; book.offered(id) }   // a new request answers the question
         outcome=""; agent.dismiss()
         if queue.items.filter({ $0.state == .ready || $0.state == .sending }).count==1 { queue.resume(); if link.online { needsResume=false } }
@@ -516,8 +516,8 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
         if book.job==nil { book.begin(item.text) }
         let guess=guesses.remove(item.key) != nil, brief=briefs.remove(item.key) != nil
         if !guess && !brief { show(""); ownerAt=now; awayHold=false }; retry=nil   // what the owner may be reading stays, until it is known that the words were for riftdrive
-        let shaky=doubts.remove(item.key) != nil; if shaky { learner.doubt(item.text) }
-        agent.start(item.text,doubt:shaky,light:guess || brief,idea:brief) { [weak self] result,reason in
+        let shaky=doubts.remove(item.key) != nil, taken=likelies.remove(item.key) != nil; if shaky { learner.doubt(item.text) }
+        agent.start(item.text,doubt:shaky,likely:taken,light:guess || brief,idea:brief) { [weak self] result,reason in
             guard let self else { return }
             self.queue.resolve(item,outcome:result,reason:reason)
             guard result == .notSent else { return }
@@ -1080,8 +1080,12 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
             if let h=heardAt { learned.took(h,sure:repeated || Turns.confirms(Turns.words(text)) || text.range(of:Turns.name,options:.regularExpression) != nil,alone:alone,at:now); if let l=learned.worth { VoiceMemory.save(l,micCode) } }   // a stray first sentence must not set the level
             // Without the name, the assistant judges first whether it was meant for it. That is part of the same request.
             // Said twice by the owner's own voice, with nobody else as loud: that settles it, and nobody judges it again. A "yes" does not, since nothing was asked.
-            overheard=text.range(of:Turns.name,options:.regularExpression)==nil && !(repeated && alone && (loud ?? -100) >= Turns.close)
-            spoken(q,from:from); overheard=false
+            // Said again after "heard you, but did nothing": the bar promised to take it, so nobody judges it a second time. Until 0.23.13 test 4 it was judged
+            // again whenever a television was on, answered with nothing again, and the bar said the same again.
+            overheard=text.range(of:Turns.name,options:.regularExpression)==nil && !repeated
+            // riftdrive's own rules took it: the owner's loudness, nobody else as loud. The assistant is told so, and leaves it only if it is plainly for someone else.
+            likely=overheard && alone && !mixed && (loud ?? -100) >= Turns.close
+            spoken(q,from:from); overheard=false; likely=false
         }
     }
     // MARK: thinking aloud

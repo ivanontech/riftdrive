@@ -661,7 +661,16 @@ struct OwnLevel {
         if let f = first, abs(f - h) <= Self.alike { db = Pace.level(f, h); first = nil } else if foreground(h, at: t), h >= (first ?? h) - Self.alike { db = h; first = nil } else { first = max(first ?? h, h) }
     }
     /// The assistant said that the sentence was not for it, so what was learned from it goes. A level the owner confirmed stays.
-    mutating func wrong(words n: Int, at t: Double) { passed(last, words: n, at: t); steady = 0; if !sure { db = nil; first = nil; doubted = true } }
+    /// The assistant said a sentence was for somebody else. What was learned in this Talk is dropped, as before. The level kept from earlier Talks is dropped
+    /// too, unless this sentence was about as loud as that: then it was most likely the owner saying something that was not a request, and forgetting how loud
+    /// the owner is made riftdrive hold back everything that followed ("your voice level is not known yet", ten times in a row in the owner's log).
+    mutating func wrong(words n: Int, at t: Double) {
+        // A television or other people as loud as this, talking on and on: then the old number is dropped as before, see `familiar`.
+        let calm = { if let l = self.last { return self.others.reduce(0) { $0 + (t - $1.at <= Self.span && $1.db >= l - Self.alike ? $1.n : 0) } < Self.chatter }; return false }()
+        passed(last, words: n, at: t); steady = 0
+        let same = { if let k = self.kept, let l = self.last { return calm && abs(l - k) <= Self.alike }; return false }()
+        if !sure { db = nil; first = nil; doubted = !same }
+    }
 }
 
 /// The conversation so far as a cue for who is being spoken to. It can be wrong in both directions, so an unclear phrase is asked about,

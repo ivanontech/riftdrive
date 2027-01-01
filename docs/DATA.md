@@ -1,6 +1,6 @@
 # Privacy: what leaves your Mac
 
-This describes riftdrive 0.23.13 test 4. It follows [riftdrive.com/privacy](https://www.riftdrive.com/privacy), which was written for 0.23.6. New since then: Check for Updates asks GitHub, lines from older conversations can go along with a request, words without the name can go to your AI model to ask whether they were meant for riftdrive, and riftdrive can read its own menu and the menu bar.
+This describes riftdrive 0.23.13 test 5. It follows [riftdrive.com/privacy](https://www.riftdrive.com/privacy), which was written for 0.23.6. New since then: Check for Updates asks GitHub, lines from older conversations can go along with a request, words without the name can go to your AI model to ask whether they were meant for riftdrive, and riftdrive can read its own menu and the menu bar.
 
 - riftdrive works on your Mac. **We do not receive your requests, your screen, your memories or your keys.** There is no tracking.
 - **The AI company you choose does receive text from you**, and more of it than just your question.
@@ -22,7 +22,7 @@ Your words, the conversation, the task list, memories, skills and learning work 
 
 **Thinking aloud.** Sentences you say that are no request are kept for up to three minutes, on your Mac and only in memory; with "I have an idea", for up to five. When you pause, they go to your AI model as one request without the screen, with your conversation and, if *Send Along With Requests* is on, your memories, like any other request. A sentence from a television or another person that is as loud and clear as you can get in among them; the AI model is told to answer nothing when it is not an idea, and then nothing is kept. Sentences with a password or key that riftdrive recognizes are not kept. *Stricter While Others Talk* turns all of this off. The log notes how many sentences, never the words.
 
-**While you are away.** *Tasks > Go On While I Am Away* is on from the start since 0.23.13. In Go, riftdrive then reads your screen and sends its text, as in any task, while you are not there. Turn it off there if you do not want that.
+**While you are away.** If you turn on *Tasks > Go On While I Am Away*, riftdrive reads your screen and sends its text, as in any task, while you are not there. It is off at first.
 
 ## What goes to the AI model with each request
 One task can take many requests.

@@ -90,7 +90,7 @@ enum Sharing {
     var menuUp: (() -> Bool)?
     private var barOn = false, opened: pid_t?   // the menu bar is listed in this task; the app whose icon was clicked last
     /// Seconds this round waited for a newer picture, for the log.
-    private var wantPicture = false, waited = 0.0
+    private var likely = false, wantPicture = false, waited = 0.0
     private var frontSince = 0.0, last: NSRunningApplication?, baseline: UInt32 = 0
     private let me = ProcessInfo.processInfo.processIdentifier, own = Bundle.main.bundleIdentifier ?? ""
     private var now: Double { ProcessInfo.processInfo.systemUptime }
@@ -129,11 +129,11 @@ enum Sharing {
     private var awayMost = 0
     /// `light`: words without the name that were probably for somebody else. Asked about without the screen first.
     /// `idea`: sentences said while thinking aloud. One question without the screen, answered with a brief; it can never turn into steps.
-    func start(_ text: String, doubt: Bool = false, light: Bool = false, idea: Bool = false, away most: Int? = nil, first: @escaping First) {
+    func start(_ text: String, doubt: Bool = false, likely: Bool = false, light: Bool = false, idea: Bool = false, away most: Int? = nil, first: @escaping First) {
         guard token == nil else { return first(.notSent, "Already working") }
         guard licensed() else { return first(.notSent, "No license") }
         if book.current != readFor { readings.clear(); readFor = book.current }
-        progress = Progress(); dead = ("", "", 0); newLines = 0; self.doubt = doubt; request = text; redo = nil; acted = 0; pushes = 0; listed = false; proved = false; reasked = []; swept = false; refusals = [:]; lapsed = [:]; detour = nil; barOn = Outside.asksBar(text); opened = nil; away = most != nil; awayMost = most ?? 0; self.light = light; self.idea = idea; book.task(text); if doubt { book.heard() }
+        progress = Progress(); dead = ("", "", 0); newLines = 0; self.doubt = doubt; self.likely = likely && !light; request = text; redo = nil; acted = 0; pushes = 0; listed = false; proved = false; reasked = []; swept = false; refusals = [:]; lapsed = [:]; detour = nil; barOn = Outside.asksBar(text); opened = nil; away = most != nil; awayMost = most ?? 0; self.light = light; self.idea = idea; book.task(text); if doubt { book.heard() }
         // The Continue in the task list names the task, so no guess is needed.
         if let r = text.range(of: #"^Continue task \d+"#, options: .regularExpression), let n = Int(text[r].split(separator: " ").last ?? ""), book.takeUp(n, with: "") != nil { request = (book.errand?.whole ?? "") + "\n" + text }
         book.add(away ? .app : .you, away ? .checked : .said, text); go(first); book.flush()   // on disk before anything happens
@@ -300,7 +300,7 @@ enum Sharing {
                 if !dead.step.isEmpty { if n == 0, dead.place == Readings.place(s) { dead.n += 1; book.add(.app, .checked, "“\(dead.step)” brought no new text into view.\(s.partial ? " Not everything on this screen could be read." : "")") } else { dead = ("", "", 0) } }
             }
             let fence = "=====" + UUID().uuidString.prefix(12) + "====="
-            let text = Ask.prompt(task: request, notes: (shareMemories ? book.past(for: request) : "") + book.context(for: request), memories: shareMemories ? memories?(request) ?? "" : "", steps: chat ? nil : acted, board: book.board(for: request, old: shareMemories), earlier: look.map { readings.text(now: $0.sight) } ?? "", todo: book.job?.todo ?? [], doubt: doubt, away: away, sight: look?.sight, apps: chat ? [] : Self.openApps(), fence: fence)
+            let text = Ask.prompt(task: request, notes: (shareMemories ? book.past(for: request) : "") + book.context(for: request), memories: shareMemories ? memories?(request) ?? "" : "", steps: chat ? nil : acted, board: book.board(for: request, old: shareMemories), earlier: look.map { readings.text(now: $0.sight) } ?? "", todo: book.job?.todo ?? [], doubt: doubt, likely: likely, away: away, sight: look?.sight, apps: chat ? [] : Self.openApps(), fence: fence)
             Diary.note("task", String(format: "round \(requests + 1): looked for %.1f s\(waited > 0 ? String(format: " (%.1f s of it waiting for a newer picture)", waited) : ""), sends \(text.count) letters", now - from)); waited = 0   // numbers only, to find out where slow rounds lose their time
             set(.thinking, ""); requests += 1; unsent = nil
             let began = now
