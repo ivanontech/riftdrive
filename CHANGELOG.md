@@ -2,8 +2,12 @@
 
 Newest first. The full notes of each version, with what was tested, are in [docs/releases](docs/releases).
 
-## 0.23.13 test 3
+## 0.23.13 test 4
 What changed since 0.23.12:
+- Two sentences on screen, and a question at the end if there is one. The rest is behind More.
+- Claude Code is started ahead with the right text again, so a request in Go no longer has to start it anew.
+- The words in the picture of the screen are read only when the app says little about itself, when you ask about a picture, or when the AI model asks.
+- The AI model is told not to add a wait after every click.
 - It no longer asks "was that for me?". The AI model decides, and the bar says when nothing was done; saying it again is enough.
 - Fewer sentences are held back within three minutes after a reply or during a task: the AI model judges them, without the screen.
 - Thinking aloud becomes a brief: sentences that are no request are kept for a few minutes, and when you pause the AI model is asked once for what you want, its parts and what is missing. Nothing is done from it until you say "do it" or "send it to Hermes". "I have an idea" opens it on purpose.

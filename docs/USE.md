@@ -21,6 +21,8 @@ Your own choice is kept, also after a restart or an update. The first task may s
 
 **Tasks.** Each request is a task with its own state: active, waiting its turn, not finished, blocked, done, stopped, or not confirmed on the screen. If you ask for something else meanwhile, it finishes the first and then does the other. After a restart it still knows what is open: ask "what were we working on", or say "go on". Open tasks are known for two weeks.
 
+**What you see of an answer.** Two sentences, and a question at the end if there is one. The rest is behind *More*. Ask for "all of it" or "in detail" and you get all of it.
+
 **Thinking aloud.** You do not have to speak in commands. Sentences that are no request ("the agents page should be dark", "it needs a column for what each one is doing") used to be held back. Now riftdrive keeps them for three minutes, and when you pause for 6 seconds after two of them it asks your AI model once, without the screen, and shows a brief: what you want, its parts, and what is missing. Nothing is done from a brief. Say "do it" to have it done, "send it to Hermes" to hand it on, or just go on talking and the brief is made again with the new sentences. To do this on purpose, say "I have an idea" or "let me think out loud": then everything you say is a note, also what sounds like a request, until "do it", "send it to Hermes" or "never mind". A request with "riftdrive" in it is still carried out at once. There is no switch for it; *Stricter While Others Talk* turns it off. It uses one request of your plan for each brief.
 
 **Said the way you say it.** "Go to Hermes", "bring up Safari", "show me Notes", "page down", "scroll down a bit" and "scroll up a lot" work at once, without the AI model.

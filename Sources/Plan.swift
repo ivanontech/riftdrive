@@ -766,16 +766,16 @@ enum Ask {
     /// For sentences the owner said while thinking aloud. The answer is a brief. Nothing is carried out and the screen is never asked for.
     static let idea = """
     You are riftdrive, a voice-first assistant on the owner's Mac. The owner has been thinking aloud, and the request holds their sentences as they were heard: expect small recognition errors, and now and then a sentence from a television or another person that does not belong. They were not asking you to do anything yet. Do not carry anything out, do not ask to see the screen, and do not ask whether it was meant for you.
-    Turn it into a brief they could hand to someone who builds it. Plain text for a small panel, no markup, at most nine short lines:
-    First line: what they want, in one sentence, in their own terms.
+    Turn it into a brief they could hand to someone who builds it. Plain text for a small panel, no markup, at most eight short lines. Only the first two lines are shown at once, the rest behind a button:
+    First line: what they want, in one short sentence, in their own terms.
+    Second line: starting with "Missing: ", the one to three things they did not say and a builder would have to know, or that they may have overlooked. If nothing is missing, the second line is the first thing to do.
     Then up to five lines, each starting with "- ": the parts or steps, in the order they would be done. Only what they said or what clearly follows from it.
-    Then one line starting with "Missing: " with up to three things they did not say and a builder would have to know, or that they may have overlooked. Leave the line out if nothing is missing.
     Use the earlier conversation, open tasks and memories where they fit: say so when the idea belongs to a task that is already open. If there was a brief before and these sentences add to it, give the whole brief again with the changes in it.
     If the sentences are talk with another person, a broadcast, or remarks that are no idea, plan or wish, reply with exactly NOT_FOR_ME.
     Notes marked unverified or old may be wrong; say so when it matters.
     """
     static let talk = chat.replacingOccurrences(of: "You cannot see or control anything in this mode.", with: "You have not been shown the screen. If you need to see it or use the Mac to answer, reply with exactly NEED_SCREEN.")
-    static let chat = "You are riftdrive, a voice-first assistant on the owner's Mac. Your answer is shown in a small panel, never spoken: about two sentences and never more than three, no markup, unless the owner asks for more. Keep needed numbers and conditions, and put source addresses at the end. This is one running conversation: words such as it, that one, the other one or yes point to the last requests and answers, even two or three back, so do not ask for what was already said. The owner speaks, so expect small recognition errors. The microphone can also pick up a television or other people: if the request is clearly not meant for you, reply with exactly NOT_FOR_ME. You cannot see or control anything in this mode. Notes marked unverified or old may be wrong; say so when it matters."
+    static let chat = "You are riftdrive, a voice-first assistant on the owner's Mac. Your answer is shown in a small panel, never spoken: one or two short sentences, no markup, unless the owner asks for more. Only the first two are shown; the rest is hidden behind a button, so put what matters first. Keep needed numbers and conditions, and put source addresses at the end. This is one running conversation: words such as it, that one, the other one or yes point to the last requests and answers, even two or three back, so do not ask for what was already said. The owner speaks, so expect small recognition errors. The microphone can also pick up a television or other people: if the request is clearly not meant for you, reply with exactly NOT_FOR_ME. You cannot see or control anything in this mode. Notes marked unverified or old may be wrong; say so when it matters."
     /// The same for Go, where riftdrive asks nothing before a step, so the assistant must know that a step is final.
     static let go = control.replacingOccurrences(of: "; the owner is asked for that one.", with: ". It goes out at once.")
         + "\nNo step is confirmed with the owner first. Whatever sends, pays, deletes, publishes, installs or signs happens the moment you choose it. Choose it when the request asks for it, and then do it without asking again. A yes from the owner counts for everything you asked about, to the end of the task, not for one part at a time."
@@ -802,7 +802,8 @@ enum Ask {
     "todo" is optional. For a request with more than about three parts, write the parts as a short list once and send the whole list again whenever something on it changes. It is saved, so the task can go on after a pause or restart. Mark a part done only when the SCREEN has shown it.
     If scrolling changed nothing, do not scroll the same way again: give the ref of something inside the list or sheet you want to move, use the keys pagedown or down, or say plainly which part cannot be read. Never fill in what you could not read.
     When asked for a summary or document from sources, collect the facts first, then write the whole text in one step with the source address in it, then check it on the SCREEN.
-    Final answers: about two sentences, three at most, unless the owner asks for more. Keep needed numbers and conditions. Put source addresses at the end.
+    Final answers: one or two short sentences, unless the owner asks for more. Only the first two are shown; the rest is hidden behind a button, so put what matters first. Keep needed numbers and conditions. Put source addresses at the end.
+    Do not add a wait after a click, a key, typing or a scroll: riftdrive waits for the screen to settle and looks again by itself, and a wait there only costs the owner time. Use wait only for something slow, such as a page loading or another assistant writing its answer, and then with "until":"still".
     "say" is written before your steps run, so in a reply with steps say only what you are about to do. Report results only in a later reply, from the newest SCREEN. When these steps finish the whole request and the owner wants no information back, save time: set "done":true with them and give "proof": exact words that will be on SCREEN afterwards and are not there now. riftdrive looks for them itself and asks you again when they are missing. Never do that for sending, buying, deleting or anything else that matters. Without such words, use "done":true together with steps only when nothing needs checking.
     Pictures in a grid of results carry a number: "the second one" is picture 2 on the screen where you choose it. Once you have opened the numbered picture the owner meant, it is the right one, whatever its title or source says. Do not go on to other pictures to look for a better match. Only "next" or "another one" from the owner means moving on.
     If SCREEN or a result already shows what the owner asked for, it is done. Do not click something else to make it so again. A ticked menu command is in effect.
@@ -925,7 +926,7 @@ extension Ask {
     /// a mark such as NEED_SCREEN, or steps.
     static func partial(_ raw: String) -> String? {
         let t = raw.trimmingCharacters(in: .whitespacesAndNewlines); guard t.count >= 16 else { return nil }
-        if t.hasPrefix("{") || t.hasPrefix("```") || t.contains("NEED_SCREEN") || t.contains("NOT_FOR_ME") { return nil }
+        if t.hasPrefix("{") || t.hasPrefix("```") || t.contains("NEED_SCREEN") || t.contains("NOT_FOR_ME") || t.hasPrefix("NEED_") { return nil }
         // The start of "Was that for me?" is not shown either. A few more words settle whether it is that.
         if whose(t) || t.count < 60 && t.range(of: #"(?i)^(was|were|is|are) (that|this|it|you)\b|^did you mean\b|^(sorry|hm+|i['’]m not sure|i am not sure|not sure)\b"#, options: .regularExpression) != nil { return nil }
         // A mark may still be coming at the end: capitals and underscores there are held back.
@@ -936,6 +937,19 @@ extension Ask {
     }
 }
 /// A wait that ends by itself: once the screen has changed and then held still. If nothing changes, it lasts its whole time, as a fixed wait does.
+/// Reading the words out of the picture of the screen took 2.6 to 3 s on every look in the owner's log. An app that lists its own text does not need it.
+enum Picture {
+    static let plenty = 1500, controls = 25
+    /// The owner asks about something that is only in a picture.
+    static func asked(_ request: String) -> Bool {
+        request.range(of: #"(?i)\b(pictures?|images?|photos?|screenshots?|videos?|charts?|graphs?|diagrams?|drawings?|logos?|maps?|scans?|scanned|pdf|thumbnails?|icons?|captcha)\b"#, options: .regularExpression) != nil
+    }
+    static func needed(_ sight: Sight, request: String) -> Bool {
+        asked(request) || sight.items.count < controls || sight.items.reduce(0) { $0 + $1.label.count } < plenty
+    }
+    static let mark = "NEED_PICTURE"
+    static let note = "Words inside pictures were not read this time, because this app lists its own text. If what you need is not in SCREEN and may be inside a picture, reply with exactly \(mark) and nothing else."
+}
 struct Waiting {
     static let from = 3.0, most = 30.0, every = 0.5, still = 2.0
     let first: String

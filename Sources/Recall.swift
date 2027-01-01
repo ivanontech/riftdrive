@@ -146,7 +146,8 @@ enum Compact {
 /// A short reply for the screen. The rest and the links stay one click away; nothing is thrown away.
 enum Brief {
     struct Parts: Equatable { var short = "", rest = "", links: [URL] = [] }
-    static let most = 3, letters = 420
+    /// Two sentences on screen. The rest is behind More. The owner asked for two, three at most: the third is only ever a question that needs an answer.
+    static let most = 2, letters = 280
     /// The owner asked for something long, so it is shown as it is.
     static func wantsLong(_ request: String) -> Bool {
         (request.components(separatedBy: "\nCorrection").last ?? request).range(of: #"(?i)\b(in detail|detailed|full (text|answer|list)|everything|step by step|long(er)? (answer|version)|list (all|every|them)|all of (them|it)|explain (more|fully)|more detail|word for word|read (it|me|the))\b"#, options: .regularExpression) != nil
@@ -161,7 +162,9 @@ enum Brief {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines); var p = Parts(short: t, links: links(t))
         guard !long else { return p }
         var ends: [String.Index] = []
-        t.enumerateSubstrings(in: t.startIndex..., options: [.bySentences, .substringNotRequired]) { _, r, _, _ in ends.append(r.upperBound) }
+        // A line is a sentence too: a list or a brief has no full stops.
+        t.enumerateSubstrings(in: t.startIndex..., options: [.byLines, .substringNotRequired]) { _, line, _, _ in
+            t.enumerateSubstrings(in: line, options: [.bySentences, .substringNotRequired]) { _, r, _, _ in ends.append(r.upperBound) } }
         guard ends.count > most || t.count > letters + 60, let first = ends.first else { return p }
         // Whole sentences only, except when a single one is too long.
         var end = first; for e in ends.prefix(most) where t.distance(from: t.startIndex, to: e) <= letters { end = e }

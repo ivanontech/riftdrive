@@ -64,6 +64,7 @@ static constexpr double idleFor=300;
     _lastUsage=nil;NSString *expected=selected,*choice=manual;
     // The one that is waiting is used only for exactly the same client, system text and model.
     bool warm=clockSeconds()-checkedAt<=300 && idle && idleReady && [idleKey isEqual:warmKey(selected,system,model)] && idle->waiting();
+    _lastWarm=warm;
     std::shared_ptr<Child> ready=warm?idle:nullptr;if(warm){idle.reset();idleKey=nil;idleReady=NO;}else [self dropIdle];
     auto op=warm?ready:std::make_shared<Child>(); active=op;NSUInteger stamp=++generation;
     bool recheck=clockSeconds()-checkedAt>300;   // a task makes many requests; plan and login are rechecked every five minutes

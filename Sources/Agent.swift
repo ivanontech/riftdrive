@@ -90,7 +90,7 @@ enum Sharing {
     var menuUp: (() -> Bool)?
     private var barOn = false, opened: pid_t?   // the menu bar is listed in this task; the app whose icon was clicked last
     /// Seconds this round waited for a newer picture, for the log.
-    private var waited = 0.0
+    private var wantPicture = false, waited = 0.0
     private var frontSince = 0.0, last: NSRunningApplication?, baseline: UInt32 = 0
     private let me = ProcessInfo.processInfo.processIdentifier, own = Bundle.main.bundleIdentifier ?? ""
     private var now: Double { ProcessInfo.processInfo.systemUptime }
@@ -152,14 +152,14 @@ enum Sharing {
         book.add(.you, .said, "Continue from here."); go { _, _ in }
     }
     private func go(_ first: @escaping First) {
-        let t = StopToken(); token = t; desk.close(); card = nil; corrected = false; closed = false; into = nil; typed = false; sought = false; book.mark(.active); book.wake(own: !away); unsent = first
+        let t = StopToken(); token = t; desk.close(); card = nil; corrected = false; wantPicture = false; closed = false; into = nil; typed = false; sought = false; book.mark(.active); book.wake(own: !away); unsent = first
         set(.looking, "")
         Task { await self.loop(t, first) }
     }
     /// The owner's own command. No model, no text leaves the Mac.
     func run(_ steps: [Step], said: String) {
         guard token == nil, licensed() else { return }
-        let t = StopToken(); token = t; desk.close(); card = nil; corrected = false; into = nil; typed = false; sought = false
+        let t = StopToken(); token = t; desk.close(); card = nil; corrected = false; wantPicture = false; into = nil; typed = false; sought = false
         if book.job == nil { book.begin(said) }
         away = false; light = false; idea = false; request = said; redo = steps; closed = false; book.task(said); book.add(.you, .said, said); book.mark(.active); set(.looking, "")
         Task {
@@ -253,6 +253,8 @@ enum Sharing {
     private(set) var streams = false
     /// The owner wants to see each step and what the assistant says along with it. Set by the app; off unless the owner turns it on.
     var narrate = true
+    /// The instructions an ordinary request gets now. Claude Code is started ahead with exactly these; any other text and it has to start again.
+    var usual: String { mode == .chat ? Ask.chat : mode == .ask ? Ask.control : narrate ? Ask.go : Ask.quiet }
 
     // MARK: The loop
     private func loop(_ t: StopToken, _ report: @escaping First) async {
@@ -306,7 +308,7 @@ enum Sharing {
                 guard let ask else { return c.resume(returning: (nil, "No assistant is connected.", false)) }
                 let once = Once(c); hangUp = { once.end((nil, "Stopped", true)) }
                 streams = chat && !away   // also for words without the name: a mark that they were not for riftdrive is never shown, see Ask.partial
-                ask(text, idea ? Ask.idea : talking ? Ask.talk : chat ? Ask.chat : mode == .ask ? Ask.control : narrate ? Ask.go : Ask.quiet) { once.end(($0, $1, $2)) }
+                ask(text, idea ? Ask.idea : talking ? Ask.talk : usual) { once.end(($0, $1, $2)) }
             }
             streams = false
             guard t.live else { return }
@@ -323,6 +325,7 @@ enum Sharing {
             // Thinking aloud is answered in words or not at all. Whatever the reply says, no step comes of it.
             if idea, reply.contains("NEED_SCREEN") || reply.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("{") || reply.trimmingCharacters(in: CharacterSet.alphanumerics.inverted) == "NOT_FOR_ME" { say?(""); end(t, .done, ""); return drop() }
             if talking, !idea, reply.contains("NEED_SCREEN") { talking = false; continue }
+            if !talking, !wantPicture, reply.contains(Picture.mark) { wantPicture = true; Diary.note("task", "the assistant asked for the words in the picture"); continue }
             if talking && corrected && !idea { talking = false }
             if chat, reply.trimmingCharacters(in: CharacterSet.alphanumerics.inverted) == "NOT_FOR_ME" { say?(""); if corrected { continue }; end(t, .done, ""); return drop() }
             // "Was that for me?" never reaches the owner. Sent back once; asked again, it did nothing and the bar says how to go on.
@@ -482,7 +485,7 @@ enum Sharing {
 
     /// Reads the app in front. Its text goes to Claude only after the owner allows that app for this task.
     /// `pictures`: false leaves out the slow reading of text from a watched picture.
-    private func see(_ t: StopToken, forClaude: Bool, pictures: Bool = true) async -> Look? {
+    private func see(_ t: StopToken, forClaude: Bool, pictures: Bool = true, always: Bool = false) async -> Look? {
             guard let app = target else {
             Diary.note("task", "no app window is open")
             guard forClaude else { pause(t, "No app window is open for that. Open one, then press Continue."); return nil }
@@ -511,10 +514,18 @@ enum Sharing {
             guard target?.processIdentifier == app.processIdentifier else { return await see(t, forClaude: forClaude) }
         }
         set(.looking, name); movedAt = hand.moves()   // a movement from here on is one this look may not show
-        let pid = app.processIdentifier, words = pictures ? await pictureText(pid, t) : []
+        // The controls first: a tenth of a second. The words in the picture cost seconds, so they are read only when the app says little about itself,
+        // when the owner asks about a picture, or when the assistant says it needs them.
+        let pid = app.processIdentifier
+        var look = await onLane { Eyes.look(pid: pid, app: name, bundle: bundle, words: [], token: t) }
         guard t.live else { return nil }
-        var look = await onLane { Eyes.look(pid: pid, app: name, bundle: bundle, words: words, token: t) }
-        guard t.live else { return nil }
+        if pictures, picture?() != nil {
+            if always || wantPicture || Picture.needed(look.sight, request: request) {
+                let words = await pictureText(pid, t)
+                guard t.live else { return nil }
+                if !words.isEmpty { look = await onLane { Eyes.look(pid: pid, app: name, bundle: bundle, words: words, token: t) }; guard t.live else { return nil } }
+            } else { var s = look.sight; s.note += (s.note.isEmpty ? "" : " ") + Picture.note; look = Look(pid: look.pid, sight: s, parts: look.parts, windowFrame: look.windowFrame, windowPart: look.windowPart, sheet: look.sheet) }
+        }
         // Its own menu only when the owner asks about it, the menu bar only with the owner's standing yes to reading apps.
         let mine = Outside.asksMine(request) ? ownMenu?() ?? [] : [], open = opened
         if !mine.isEmpty || barOn && readAny == true {
@@ -737,7 +748,7 @@ enum Sharing {
     /// Looks again and finds the same controls there. nil when one is gone or, with `place`, when the page, the window or the caret changed.
     private func again(_ l: Look, _ a: inout Item?, _ b: inout Item?, _ t: StopToken, place: Bool) async -> Look? {
         let caret = into, was = typed, shot = [a, b].contains { $0?.role == "text in picture" }
-        guard let n = await see(t, forClaude: false, pictures: shot) else { return nil }
+        guard let n = await see(t, forClaude: false, pictures: shot, always: shot) else { return nil }
         into = caret; typed = was
         guard n.sight.bundle == l.sight.bundle, !place || (Recheck.place(l.sight, n.sight) && Recheck.caret(l.sight, n.sight)) else { return nil }
         func find(_ i: Item) -> Item? { Recheck.find(i, in: n.sight, before: l.sight) { x, y in if let p = l.parts[x.ref], let q = n.parts[y.ref] { return CFEqual(p, q) }; return false } }

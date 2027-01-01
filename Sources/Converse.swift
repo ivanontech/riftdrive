@@ -258,7 +258,7 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
     /// Claude Code takes a moment to start, so it is started before the next request. It gets nothing until then.
     func warmUp() {
         guard brain == .claude, planOK, !quitting, client.connected else { return }
-        client.prepare(agent.mode == .chat ? Ask.chat : agent.mode == .ask ? Ask.control : Ask.go,model:model.isEmpty ? nil : model)
+        client.prepare(agent.usual,model:model.isEmpty ? nil : model)
     }
     @objc func cancel() {
         renewing=false
@@ -562,11 +562,11 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
         agent.onChange={ [weak self] in self?.paintFace() }
         agent.narrate=showSteps
         // A plain answer is shown while it is still being written. The finished one replaces it.
-        gpt.onText={ [weak self] t in guard let self, self.agent.streams, self.agent.busy, let s=Ask.partial(t) else { return }; self.show(s,by:self.modelUsed ?? "",reply:true) }
+        gpt.onText={ [weak self] t in guard let self, self.agent.streams, self.agent.busy, let s=Ask.partial(t) else { return }; self.show(s,by:self.modelUsed ?? "",long:Brief.wantsLong(self.agent.asked),reply:true) }
         agent.say={ [weak self] in
             if let a=self?.agent, a.light, $0.isEmpty { return }
             // Nobody is there to answer: no window for talking without the name, and no newer reply.
-            if let self, self.agent.away { self.show($0,by:self.modelUsed ?? "",reply:true); return }
+            if let self, self.agent.away { self.show($0,by:self.modelUsed ?? "",long:false,reply:true); return }
             self?.lastSay=$0; if !$0.isEmpty { self?.lastReply=$0; self?.lastReplyAt=self?.now ?? 0 }; self?.show($0,by:self?.modelUsed ?? "",long:Brief.wantsLong(self?.agent.asked ?? ""),reply:true) }
         agent.needsSetup={ [weak self] in self?.setup.show(.act) }
         agent.menuUp={ [weak self] in self?.face.menuOpen ?? false }
@@ -583,7 +583,7 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
             // Counted for the task that asked, whatever happens to be open when the answer comes.
             let job=self.book.current, by=self.assistantNow, key=self.keyed, answer=done; if self.agent.away { Away.count() }
             let done:(String?,String?,Bool)->Void={ [weak self] text,issue,sent in
-                if let self, let text { Diary.note("task","answer: \(text.count) letters"+(by=="ChatGPT" ? (self.gpt.lastFirst.map { String(format:", first words after %.1f s",$0) } ?? "") : "")) }
+                if let self, let text { Diary.note("task","answer: \(text.count) letters"+(by=="ChatGPT" ? (self.gpt.lastFirst.map { String(format:", first words after %.1f s",$0) } ?? "") : by=="Claude" ? (self.client.lastWarm ? ", Claude Code was ready" : ", Claude Code had to start")+(self.client.lastModel.map { ", model "+$0.prefix(40) } ?? "") : "")) }
                 if let self, sent || text != nil {
                     let u:Used? = key != nil ? key?.lastUsed : by=="Grok" ? self.grok.lastUsed : by=="Your model" ? self.own.lastUsed : by=="ChatGPT" ? self.gpt.lastUsed : (self.client.lastUsage).map { Used.cli($0,model:$0["model"] as? String ?? "") }
                     self.book.meter(by,u,job:job)
