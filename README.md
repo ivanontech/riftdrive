@@ -205,7 +205,7 @@ Details: [0.23.14](docs/releases/0.23.14.md), [0.23.13](docs/releases/0.23.13.md
 
 **Is it made by Anthropic, OpenAI, xAI or Apple?** No, and none of them has approved it. Whether your AI company allows its plan in an app like this is up to that company.
 
-**How can I help?** Try it with harmless files and [tell us what went wrong](https://github.com/ivanontech/riftdrive/issues/new/choose). Leave out private text, keys and full logs. Security problems go [here](SECURITY.md) instead.
+**How can I help?** You do not need to code. [Teach it once](docs/TEACH-IT-ONCE.md) is a memory test of about 15 minutes, and there are [four more small tasks](CONTRIBUTING.md). Failures are as welcome as successes. Leave out private text, keys and full logs. Security problems go [here](SECURITY.md) instead.
 
 ## Use at your own risk
 riftdrive clicks and types on your Mac for you. It makes mistakes, and it can take a risky step without asking.
@@ -229,7 +229,7 @@ riftdrive comes "as is". We do not promise that it is free of errors or right fo
 Nothing here takes away rights the law gives you.
 
 ## More
-[Build it](docs/BUILD.md) · [Report a problem](SECURITY.md) · [Third-party material](THIRD-PARTY.md)
+[Help without code](CONTRIBUTING.md) · [Build it](docs/BUILD.md) · [Report a problem](https://github.com/ivanontech/riftdrive/issues/new/choose) · [Security](SECURITY.md) · [Third-party material](THIRD-PARTY.md)
 
 News and questions: [@riftdrive on X](https://x.com/riftdrive). If riftdrive is useful to you, a star on this page helps other Mac users find it.
 

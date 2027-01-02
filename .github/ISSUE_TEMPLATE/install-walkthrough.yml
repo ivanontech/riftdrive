@@ -1,0 +1,69 @@
+name: Install walkthrough
+description: Install riftdrive and tell us where you got stuck.
+title: "Install walkthrough: "
+labels: ["install walkthrough"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Follow [Install and set up](https://github.com/ivanontech/riftdrive/blob/main/docs/INSTALL.md) as if nobody could help you. If macOS says that the app is damaged or cannot be checked, **stop** and report that. You can skip any permission.
+  - type: dropdown
+    id: far
+    attributes:
+      label: How far did you get?
+      options:
+        - It answered my first question
+        - Installed, but no AI model connected
+        - Installed, but something else stopped me
+        - I could not install it
+        - I decided to stop
+    validations:
+      required: true
+  - type: textarea
+    id: stuck
+    attributes:
+      label: Where did you hesitate or get stuck?
+      description: Which step, what you saw, what you expected. "Nowhere" is an answer too.
+    validations:
+      required: true
+  - type: textarea
+    id: words
+    attributes:
+      label: Which words were unclear?
+      description: Copy the sentence from the guide or the app.
+  - type: input
+    id: version
+    attributes:
+      label: riftdrive and macOS version
+      placeholder: riftdrive 0.23.14, macOS 26.2
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: AI model
+      description: The kind and name, never a key.
+      placeholder: Claude plan, or OpenAI API key with model name, or a local model
+  - type: dropdown
+    id: credit
+    attributes:
+      label: Credit
+      description: We list nobody without a clear yes. Your GitHub name is visible on this issue either way.
+      options:
+        - No credit, please
+        - Yes, with my GitHub name
+        - Yes, with the name I write below
+    validations:
+      required: true
+  - type: input
+    id: name
+    attributes:
+      label: Name for the credit
+      description: Only if you chose a different name.
+  - type: checkboxes
+    id: private
+    attributes:
+      label: Before you post
+      options:
+        - label: I left out keys, passwords, whole logs, private text and other people's details. I know this page is public.
+          required: true

@@ -1,0 +1,67 @@
+name: Routine recipe
+description: Share a small routine others can copy.
+title: "Recipe: "
+labels: ["recipe"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        See [Routine recipes](https://github.com/ivanontech/riftdrive/blob/main/docs/ROUTINES.md). Please use *Ask Before Each Step* and harmless apps. No sending, buying, paying, deleting or private accounts.
+  - type: textarea
+    id: once
+    attributes:
+      label: What you did once
+      description: The requests, one per line.
+      placeholder: "Open Dictionary"
+    validations:
+      required: true
+  - type: textarea
+    id: save
+    attributes:
+      label: How you saved and ran it
+      description: For example, Save this as Study Setup, then Run Study Setup.
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What really happened when you ran it
+      description: Also steps that failed or came in the wrong order.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: riftdrive and macOS version
+      placeholder: riftdrive 0.23.14, macOS 26.2
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: AI model
+      description: The kind and name, never a key.
+      placeholder: Claude plan, or OpenAI API key with model name, or a local model
+  - type: dropdown
+    id: credit
+    attributes:
+      label: Credit
+      description: We list nobody without a clear yes. Your GitHub name is visible on this issue either way.
+      options:
+        - No credit, please
+        - Yes, with my GitHub name
+        - Yes, with the name I write below
+    validations:
+      required: true
+  - type: input
+    id: name
+    attributes:
+      label: Name for the credit
+      description: Only if you chose a different name.
+  - type: checkboxes
+    id: private
+    attributes:
+      label: Before you post
+      options:
+        - label: I left out keys, passwords, whole logs, private text and other people's details. I know this page is public.
+          required: true

@@ -1,0 +1,85 @@
+name: Teach it once (memory test)
+description: Tell us whether riftdrive remembered. Misses are as welcome as hits.
+title: "Teach it once: "
+labels: ["teach it once"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you! The steps are in [Teach it once](https://github.com/ivanontech/riftdrive/blob/main/docs/TEACH-IT-ONCE.md). Please use a made-up preference.
+  - type: textarea
+    id: taught
+    attributes:
+      label: What you taught it
+      description: The sentence you typed. Made up, please.
+      placeholder: Remember that I prefer trains to planes
+    validations:
+      required: true
+  - type: textarea
+    id: question
+    attributes:
+      label: The question, and both answers in short
+      description: A few words for each answer are enough.
+      placeholder: "Asked: ... Before: ... After a new task: ..."
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: Did the second answer use it?
+      options:
+        - Used
+        - Partly
+        - Not used
+        - Could not tell
+        - I could not finish the test
+    validations:
+      required: true
+  - type: input
+    id: tries
+    attributes:
+      label: Which try was this?
+      placeholder: My first
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: riftdrive and macOS version
+      placeholder: riftdrive 0.23.14, macOS 26.2
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: AI model
+      description: The kind and name, never a key.
+      placeholder: Claude plan, or OpenAI API key with model name, or a local model
+  - type: textarea
+    id: else
+    attributes:
+      label: Anything confusing or surprising?
+      description: Also if it has nothing to do with memory.
+  - type: dropdown
+    id: credit
+    attributes:
+      label: Credit
+      description: We list nobody without a clear yes. Your GitHub name is visible on this issue either way.
+      options:
+        - No credit, please
+        - Yes, with my GitHub name
+        - Yes, with the name I write below
+    validations:
+      required: true
+  - type: input
+    id: name
+    attributes:
+      label: Name for the credit
+      description: Only if you chose a different name.
+  - type: checkboxes
+    id: private
+    attributes:
+      label: Before you post
+      options:
+        - label: I left out keys, passwords, whole logs, private text and other people's details. I know this page is public.
+          required: true
