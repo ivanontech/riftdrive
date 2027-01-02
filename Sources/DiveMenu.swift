@@ -33,6 +33,8 @@ struct DiveMenuFacts {
     var useKey, setKey: (KeyMaker) -> Void
     var updates: () -> Void = {}
     var forgetLevel: () -> Void = {}
+    /// The tasks and how far each one is, from the list on this Mac. Nothing is asked or sent.
+    var standing: (() -> Void)?
 }
 
 @MainActor final class DiveMenu: NSObject, NSMenuDelegate {
@@ -124,6 +126,8 @@ struct DiveMenuFacts {
         add("New Task", "square.and.pencil", on: !f.live, host.newTask)
         add("This Task's Use", "gauge.with.dots.needle.33percent", host.spend).subtitle = f.spend
         sub("Tasks", "checklist") { s in
+            add("Where Things Stand", to: s) { [host] in host.standing?() }
+            s.addItem(.separator())
             for t in f.tasks.reversed().prefix(15) { add(t.title, on: !f.live, tick: t.current, to: s) { [host] in host.openTask(t.id) } }
             if !f.tasks.isEmpty { s.addItem(.separator()) }
             add("Review Conversations…", to: s, host.memory)

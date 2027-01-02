@@ -2,6 +2,38 @@
 
 Newest first. The full notes of each version, with what was tested, are in [docs/releases](docs/releases).
 
+## 0.23.14
+What changed since 0.23.13. First published as 0.23.14 test 2, the same file:
+- A normal voice is heard again after sentences that were held back: they no longer count as a television, and a yes from the AI model settles how loud you are.
+- A softer voice, and a sentence with a stray word of the television in it, are judged by the AI model while you work with riftdrive instead of being dropped.
+- The first word of a sentence is no longer cut off.
+- Your newest words come first. Something else you ask for during a task becomes a task of its own, and the earlier one goes on afterwards where it was.
+- Work given to another assistant, for example a chat in Hermes, is looked at again while Talk is on, and you get the result with an opinion.
+- "Pause for a minute", "hold on" and "go on" work at once. "Where are we?" is answered from the list of tasks.
+- Fewer questions about things that can be undone, and "heard you, but did nothing" appears less often.
+- The pointer is slower and the dart stays longer, also where riftdrive types.
+- Stop ends thinking aloud too.
+
+## 0.23.14 test 2
+What changed since 0.23.14 test 1:
+- A normal voice is heard again: your own held-back sentences no longer count as a television.
+- Raising your voice no longer makes the raised voice the usual one, and a softer voice is judged while you work with riftdrive.
+- The first word of a sentence is no longer cut off.
+- Something else you ask for during a task becomes a task of its own; the earlier one goes on afterwards where it was.
+- Work given to another assistant, for example a chat in Hermes, is looked at again while Talk is on, and you get the result with an opinion.
+- "Pause for a minute", "hold on" and "go on" work at once.
+- "Where are we?" is answered from the list of tasks.
+- Fewer questions about things that can be undone.
+- The pointer is slower and the dart stays longer, also where riftdrive types.
+
+## 0.23.14 test 1
+What changed since 0.23.13:
+- Your newest words come first: what you say while riftdrive works is done before the earlier work goes on.
+- During a task, a sentence riftdrive is not sure about goes to the task at once instead of being held back or waiting for the task to end.
+- More is judged instead of answered with "heard you, but did nothing": a slightly quieter voice when nobody else is heard, one word, the first sentence after Talk.
+- That line appears only for short sentences, and once in half a minute.
+- Stop ends thinking aloud too.
+
 ## 0.23.13
 What changed since 0.23.12. First published as 0.23.13 test 5, the same file:
 - A sentence you say again after "heard you, but did nothing" is taken for certain, with a television on too.

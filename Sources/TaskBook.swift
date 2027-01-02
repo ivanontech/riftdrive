@@ -22,13 +22,18 @@ struct Errand: Codable, Equatable {
     var cut: Bool?
     /// Heard without the name.
     var heard: Bool?
+    /// The app and window it was worked on last, so it can be found again after something else. Older builds skip this.
+    var spot: String?
+    /// Given to another assistant, and where. The task waits for its result. Older builds skip this and show the task as not finished.
+    var hand: Handoff?
     /// How often riftdrive worked on it by itself, and when.
     var tries: Int?, tried: Date?
     var open: Bool { state != .done && state != .stopped }
     /// The goal with everything the owner added to it.
     var whole: String { ([goal] + more).joined(separator: "\n") }
     var words: String {
-        switch state { case .active: return "active"; case .queued: return "waiting its turn, not started"; case .waiting: return "not finished"; case .blocked: return "blocked"
+        if state == .waiting, needs == nil, let h = hand { return "with \(h.place), waiting for its result" }
+        switch state { case .active: return "active"; case .queued: return steps > 0 || spot != nil ? "interrupted, goes on after the current one" : "waiting its turn, not started"; case .waiting: return "not finished"; case .blocked: return "blocked"
         case .done: return "done"; case .stopped: return "stopped by the owner"; case .unsure: return "not confirmed on the screen" }
     }
 }
@@ -128,10 +133,24 @@ struct Job: Codable, Equatable {
     }
     func nextQueued() -> Errand? {
         guard let q = job?.errands?.first(where: { $0.state == .queued }) else { return nil }
-        edit { j in Self.shelve(&j); if let n = j.errands?.firstIndex(where: { $0.id == q.id }) { j.errands![n].state = .active }; j.errand = q.id }
+        edit { j in Self.shelve(&j); if let n = j.errands?.firstIndex(where: { $0.id == q.id }) { j.errands![n].state = .active; j.todo = j.errands![n].todo }; j.errand = q.id }
         return errand
     }
+    /// The owner's words during a task were something of their own. The task in hand keeps its place and its list, and goes on afterwards; the new one comes first.
+    func branch(_ words: String) {
+        let n = take()
+        edit { j in
+            guard let i = j.errands?.lastIndex(where: { $0.id == j.errand }) else { return }
+            if j.errands![i].more.last == String(words.prefix(1000)) { j.errands![i].more.removeLast() }
+            j.errands![i].todo = j.todo; j.errands![i].state = .queued; j.todo = nil
+            j.errands = Array((j.errands! + [Errand(id: n, goal: String(words.prefix(Self.maxText)), state: .active, at: Date())]).suffix(Self.maxErrands)); j.errand = n
+        }
+    }
+    /// Given to another assistant, or looked at again and still not finished there.
+    func hand(_ h: Handoff) { touch { $0.hand = h } }
+    func handOff(_ id: Int, _ f: (inout Handoff) -> Void) { for i in jobs.indices { for n in (jobs[i].errands ?? []).indices where jobs[i].errands![n].id == id { if var h = jobs[i].errands![n].hand { f(&h); jobs[i].errands![n].hand = h; changed() } } } }
     func amend(_ words: String) { touch { $0.more = Array(($0.more + [String(words.prefix(1000))]).suffix(20)) } }
+    func placed(_ s: Sight) { guard !s.app.isEmpty, s.app != "none" else { return }; let p = Sight.line(s.app, 60) + (s.window.isEmpty || Sight.plain(s.window) == Sight.plain(s.app) ? "" : ", window “\(Sight.line(s.window, 80))”"); touch { $0.spot = p } }
     func did(_ words: String) { touch { $0.steps += 1; $0.last = Sight.line(words, 200) } }
     func next(_ words: String) { if !words.isEmpty { touch { $0.next = Sight.line(words, 200) } } }
     /// `own`: the owner asked for it, so the tries riftdrive made by itself are counted anew.
@@ -190,7 +209,15 @@ struct Job: Codable, Equatable {
         return jobs.filter { $0.id != j.id && $0.id != near && $0.state != .stopped && !($0.spend ?? []).isEmpty && ($0.spend ?? []).allSatisfy { $0.by == by } }
             .flatMap { $0.errands ?? [] }.filter { $0.open && ($0.state != .unsure || $0.cut == true) && ($0.steps > 0 || $0.heard != true) && !Before.dropped($0.whole) && now.timeIntervalSince($0.at) < Self.elderDays * 86400 }.sorted { $0.at < $1.at }.suffix(Self.mostElders)
     }
-    nonisolated static func asksOpen(_ request: String) -> Bool { request.range(of: #"(?i)\b((open|unfinished|ongoing|pending|outstanding|remaining) (task|thing|job|item|work|project)s?|(what|where) (were|are|did) we (working|doing|leave|up to)|what('s| is| else is)? (still )?(left|open|pending|unfinished)|keep working|work on (my|the|our) (task|stuff|things)|my tasks|to-?do list|catch up)\b"#, options: .regularExpression) != nil }
+    /// "Where are we", "give me an update": a question about the work as a whole, answered from the list. The sentence has to be about nothing else:
+    /// "open the status page" and "keep working on my tasks" are requests.
+    nonisolated static func asksHow(_ request: String) -> Bool {
+        let last = request.components(separatedBy: "\n").last?.replacingOccurrences(of: #"^Correction[^:]*: "#, with: "", options: .regularExpression) ?? request
+        var s = " " + Turns.words(last).joined(separator: " ") + " "
+        for w in ["riftdrive", "please", "okay", "ok", "so", "hey", "now", "right now", "can you", "could you", "just", "then", "currently", "again"] { s = s.replacingOccurrences(of: " \(w) ", with: " ") }
+        return s.trimmingCharacters(in: .whitespaces).range(of: #"^(and )?(where are we( (at|with (everything|it all|things)))?|where (do|did) (we|things) (stand|leave off)|what (s|is) (going on|happening|the status|left|open|still open|pending)( (with|of) (everything|all of it|the work|my (work|tasks)))?|(give me |i need |do )?(a |an |the |my )?(quick )?(status|status update|update|summary|overview|recap)( (of|on) (everything|it all|all (of it|the work|my work|the tasks|my tasks|tasks)|(my|the|our) (work|tasks)|what we (did|have|are doing)))?|(sum|wrap) (it|everything|it all) up|summari[sz]e (everything|all (of )?(the |my |our )?(work|tasks)|(my|the|our) (work|tasks))|how (s|is|are) (everything|things|it all) (going|coming|coming along)|what (are (you|we)|you) (working on|doing)( for me)?|what (did|have) (you|we) (do|done|finish|finished)( (so far|today))?|what (tasks|work) (do we have|are) (open|left)|catch me up)$"#, options: .regularExpression) != nil
+    }
+    nonisolated static func asksOpen(_ request: String) -> Bool { request.range(of: #"(?i)\b((open|unfinished|ongoing|pending|outstanding|remaining) (task|thing|job|item|work|project)s?|(what|where) (were|are|did) we (working|doing|leave|up to|at|on)|what('s| is| else is)? (still )?(left|open|pending|unfinished)|keep working|work on (my|the|our) (task|stuff|things)|my tasks|to-?do list|catch up)\b"#, options: .regularExpression) != nil }
     /// The tasks as the assistant sees them, oldest first: the last few, and every older one that is still open. The one in hand comes last.
     /// `old`: also what is open from conversations of the last two weeks. After New Task only when the owner asks about it.
     func board(_ most: Int = 6, for request: String = "", old wide: Bool = false) -> String {
@@ -202,18 +229,35 @@ struct Job: Codable, Equatable {
             let l = ((p?.notes ?? []).filter { !Before.dropped($0.text) } + job.notes.dropLast()).filter(Self.asked)
             rows = l.suffix(most).map { "- “\(Sight.line($0.text, 300))”: how it ended is not known" }
         }
-        if wide, job.after != nil || Self.asksOpen(request) || Past.asksBack(request) {
+        if wide, job.after != nil || Self.asksOpen(request) || Self.asksHow(request) || Past.asksBack(request) {
             let day = DateFormatter(); day.locale = Locale(identifier: "en_US_POSIX"); day.dateFormat = "MMM d"
             rows = elders(job).map { Self.row($0) + ". Asked on \(day.string(from: $0.at)), in an older conversation" } + rows
         }
         if let e = errand, !rows.isEmpty || e.steps > 0 || !e.more.isEmpty { rows.append(Self.row(e) + " <- the current request") }
         return rows.joined(separator: "\n")
     }
+    /// For the owner, without the AI: what is being worked on, what comes next, what another assistant has, what waits for the owner, and what was done lately.
+    func overview(_ now: Date = Date()) -> String {
+        let all = jobs.flatMap { $0.errands ?? [] }.filter { !Before.dropped($0.goal) && !Secrets.found($0.whole) && now.timeIntervalSince($0.at) < Self.elderDays * 86400 && ($0.steps > 0 || $0.heard != true) }
+        func name(_ e: Errand) -> String { "“\(Sight.line(e.goal, 70))”" }
+        var out: [String] = []
+        func part(_ title: String, _ l: [Errand], _ f: (Errand) -> String) { if !l.isEmpty { out.append(title + ":\n" + l.suffix(5).reversed().map { "• " + f($0) }.joined(separator: "\n") + (l.count > 5 ? "\n• and \(l.count - 5) more" : "")) } }
+        part("Needs you", all.filter { $0.open && $0.needs != nil }) { "\(name($0)): \(Sight.line($0.needs ?? "", 120))" }
+        part("Working on", all.filter { $0.state == .active }) { name($0) }
+        part("With another assistant", all.filter { $0.state == .waiting && $0.needs == nil && $0.hand != nil }) { "\(name($0)), \($0.hand!.place)" + ($0.hand!.last.isEmpty ? "" : ": \(Sight.line($0.hand!.last, 100))") }
+        part("Next", all.filter { $0.state == .queued }) { name($0) }
+        part("Not finished", all.filter { $0.needs == nil && ($0.state == .waiting && $0.hand == nil || $0.state == .blocked) }) { name($0) }
+        part("Not confirmed on the screen", all.filter { $0.needs == nil && $0.state == .unsure }) { name($0) }
+        part("Done", Array(all.filter { $0.state == .done && now.timeIntervalSince($0.at) < 86400 }.suffix(5))) { name($0) }
+        return out.isEmpty ? "No tasks yet." : out.joined(separator: "\n")
+    }
     nonisolated private static func row(_ e: Errand) -> String {
         var s = "- task \(e.id), \(e.words): “\(Sight.line(e.goal, 300))”"
         if !e.more.isEmpty { s += ". Then: " + e.more.suffix(4).map { "“\(Sight.line($0, 200))”" }.joined(separator: ", ") }
         if e.steps > 0 { s += ". \(e.steps) step\(e.steps == 1 ? "" : "s")" + (e.last.isEmpty ? "" : ", last: \(e.last)") }
+        if e.open, let p = e.spot { s += ". Worked on in \(p)" }
         if !e.proof.isEmpty { s += ". Seen: \(e.proof)" }
+        if let h = e.hand { let f = DateFormatter(); f.dateFormat = "h:mm a"; s += ". Given to \(h.place) at \(f.string(from: h.at)): \(h.asked)" + (h.last.isEmpty ? "" : ". Last seen there: \(h.last)") + (e.open ? ". Looked \(h.looks) time\(h.looks == 1 ? "" : "s")" : "") }
         if e.open, let n = e.needs { s += ". Waits for the owner: \(n)" }
         if e.open { let t = (e.todo ?? []).filter { !$0.done }.map(\.text); if !t.isEmpty { s += ". Open parts: " + t.prefix(8).joined(separator: "; ") }; if !e.next.isEmpty { s += ". Next: \(e.next)" } }
         return s

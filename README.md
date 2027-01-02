@@ -26,7 +26,7 @@ A typed request asks riftdrive to click the blank document and type "Hello from 
 **On this page:** [Download](#download) · [Is it for you?](#is-it-for-you) · [Features](#features) · [Things to say](#things-to-say) · [How a task runs](#how-a-task-runs) · [Your AI account](#your-ai-account) · [Start](#start) · [Hands-free](#hands-free-leave-the-microphone-on) · [Privacy](#privacy-in-short) · [Known problems](#known-problems) · [Tests](#what-was-tested) · [Questions](#questions)
 
 ## Download
-**[Open the page of the latest version](https://github.com/ivanontech/riftdrive/releases/tag/v0.23.13)** (0.23.13) and take the file ending in `.dmg`. "Source code" there is not the app. The app is signed by Warren Baum and checked by Apple. [What's changed](CHANGELOG.md) lists what is new in each version.
+**[Open the page of the latest version](https://github.com/ivanontech/riftdrive/releases/tag/v0.23.14)** (0.23.14) and take the file ending in `.dmg`. "Source code" there is not the app. The app is signed by Warren Baum and checked by Apple. [What's changed](CHANGELOG.md) lists what is new in each version.
 
 You need a Mac with Apple silicon (M1 or newer), macOS 26 or later, and US English for Talk. You can type instead.
 
@@ -146,7 +146,9 @@ riftdrive also hides card-like numbers and common key formats in text from your 
 All of it, with limits: **[docs/DATA.md](docs/DATA.md)**.
 
 ## Known problems
-- **0.23.13 has little real use behind it.** It came out as five test builds in one day. Its maker used them, sent the logs of three of them, and approved the fifth as the release. No measured real-use test of it was recorded, and what the fifth changed was not seen in a log. The real-use tests named here were made with 0.23.7 and 0.23.8.
+- **0.23.14 has little real use behind it.** It came out as two test builds in one evening, after its maker reported that the first one did not hear him. He approved the second as the release. No log of real use of that file was read before it was published. The real-use tests named here were made with 0.23.7 and 0.23.8.
+- **A television as loud as you that never pauses: it does not hear you at all.** With generated voices it answered 0 of 12 sentences, in this and every earlier version, and acted on nothing from the television either. Turn the television down or say "riftdrive" in a pause. A real microphone near you may do better; that was not tested.
+- **It goes back to chats you had it give work to.** Since 0.23.14, while Talk is on, riftdrive opens such a chat again by itself, up to 12 times for each piece of work, and may write up to two messages there. It moves the pointer and brings that app to the front, each look is two to four requests to your AI model, and it sends what that chat shows. It is built not to say yes, publish, pay or delete for you there, by a list of words, **which can miss some.** Stop ends it. In a real Hermes this was not tested.
 - **Background speech:** in a simulation with 400 new phrases, 0.23.8 obeyed 34 that were not meant for it, about 1 in 12. Later versions were not measured with new phrases; with the known ones they did the same. That is not a real room. In a real test of 0.23.7 in Chat Only with a TV on it answered twice without being asked. It is weakest right after you press Talk, before it knows how loud you are. With only a TV on, 0.23.10 obeyed 46 sentences in 66 simulated minutes when it remembered your level; 0.23.9 obeyed 36.
 - **Do not rely on your voice to stop it.** "Stop", "stop the task" and similar phrases end the task, but that was tested with written words, not with real speech. It can miss them, and a TV that says "stop" can end your task. The Stop button and the shortcut are the sure way.
 - **Words not meant for it can go to your AI model.** For half an hour after a reply, a sentence of up to 60 words about as loud as you, said without the name, is sent to your AI model to ask whether it was meant for riftdrive. The conversation goes along, your screen does not. So something you say to another person, or on the phone, can be sent, and each time is a request on your plan or key. Whether the model judges that rightly was not measured. *Stricter While Others Talk* turns it off, but then more of your requests are missed. Since 0.23.13 that includes sentences that sound like said to a person, within three minutes after a reply, and sentences you say while thinking aloud: after a pause they go to the model as one request for a brief.
@@ -168,12 +170,15 @@ All of it, with limits: **[docs/DATA.md](docs/DATA.md)**.
 ## What was tested
 | Test | Result |
 |---|---|
-| 0.23.13 offline, on a pretend Mac | 3,807 checks passed |
-| 0.23.13, 330 known background phrases, simulated | 28 obeyed, limit 36. 7 more were sent to the AI model to be judged |
-| 0.23.13, 270 known requests, simulated | 28 missed, limit 28 |
-| 0.23.13, only a TV as loud as you, your level remembered, simulated | 46 sentences obeyed in 66 minutes, limit 99 |
+| 0.23.14 offline, on a pretend Mac | 4,022 checks passed |
+| 0.23.14, 330 known background phrases, simulated | 28 obeyed, limit 36. 7 more were sent to the AI model to be judged |
+| 0.23.14, 270 known requests, simulated | 28 missed, limit 28 |
+| 0.23.14, only a TV as loud as you, your level remembered, simulated | 46 sentences obeyed in 66 minutes, limit 99 |
+| 0.23.14, hearing with sound: generated voices through Apple's recogniser, no microphone | 98 of 108 sentences answered in nine situations (0.23.12: 85). With a TV as loud as the voice or louder and never pausing: 0 of 12, in every version |
+| 0.23.14, switching between tasks, a real Claude model, made-up chats on a pretend Mac | Three runs, all 11 expectations met each time, after a first run with an unfinished version failed 4 |
 | **0.23.8, 400 new background phrases, simulated** | **Failed:** 34 obeyed, limit 31. Not measured again since |
 | 0.23.8, 200 new requests, simulated | 19 missed. Not measured again since |
+| Real use of 0.23.14 | Its maker approved the second test build as the release. No measured test, and no log of the released file was read. Hearing with a real voice, microphone and television, and looking again at a real Hermes chat: not tested |
 | Real use of 0.23.13 | Its maker used its test builds for a day and approved the last one. His logs of three of them led to the fixes in the later ones. No measured test, and no log of the released file was read. Thinking aloud, hearing with a television on, and the time saved: not measured |
 | Real use of 0.23.12 | Its maker tried the test build and approved it. No measured test. The new wait in a real app, and how much faster it is: not measured |
 | Real use of 0.23.11 | No measured test. Whether the AI model judges overheard sentences rightly: not measured |
@@ -183,7 +188,7 @@ All of it, with limits: **[docs/DATA.md](docs/DATA.md)**.
 | Real use of 0.23.7 in Chat Only, TV on | Answered twice without being asked |
 | Real API keys, long tasks, Maps search | Not tested on a real Mac |
 
-Details: [0.23.13](docs/releases/0.23.13.md), [0.23.12](docs/releases/0.23.12.md), [0.23.11](docs/releases/0.23.11.md), [0.23.10](docs/releases/0.23.10.md), [0.23.9](docs/releases/0.23.9.md) and [0.23.8](docs/releases/0.23.8.md).
+Details: [0.23.14](docs/releases/0.23.14.md), [0.23.13](docs/releases/0.23.13.md), [0.23.12](docs/releases/0.23.12.md), [0.23.11](docs/releases/0.23.11.md), [0.23.10](docs/releases/0.23.10.md), [0.23.9](docs/releases/0.23.9.md) and [0.23.8](docs/releases/0.23.8.md).
 
 ## Questions
 **Does it cost anything?** riftdrive is free. Your AI company may charge you, and an API key is charged for every request.
