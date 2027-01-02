@@ -22,6 +22,8 @@ Your words, the conversation, the task list, memories, skills and learning work 
 
 **Thinking aloud.** Sentences you say that are no request are kept for up to three minutes, on your Mac and only in memory; with "I have an idea", for up to five. When you pause, they go to your AI model as one request without the screen, with your conversation and, if *Send Along With Requests* is on, your memories, like any other request. A sentence from a television or another person that is as loud and clear as you can get in among them; the AI model is told to answer nothing when it is not an idea, and then nothing is kept. Sentences with a password or key that riftdrive recognizes are not kept. *Stricter While Others Talk* turns all of this off. The log notes how many sentences, never the words.
 
+**Looking again at other assistants' chats.** When you have riftdrive give work to a chat, for example in Hermes, it opens that chat again by itself while Talk is on and sends its text to your AI model, as in any task, up to 12 times for each piece of work. The name of the app and the chat, what was asked and what was seen last are kept with your tasks on this Mac. Stop ends it.
+
 **While you are away.** If you turn on *Tasks > Go On While I Am Away*, riftdrive reads your screen and sends its text, as in any task, while you are not there. It is off at first.
 
 ## What goes to the AI model with each request

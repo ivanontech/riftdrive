@@ -126,7 +126,7 @@ enum Hands {
     // MARK: Events
     /// All input goes through a Grip, which lets go of everything on Stop, takeover, an app change or any early return.
     /// Like a hand: slow start, slow finish, longer for a longer way. 0.26 s for a short hop, 0.7 s at most. Reduce Motion: quick and straight.
-    static func pace(_ far: CGFloat, calm: Bool) -> Double { far < 4 ? 0 : calm ? 0.09 : min(0.7, 0.24 + Double(far) / 2600) }
+    static func pace(_ far: CGFloat, calm: Bool) -> Double { far < 4 ? 0 : calm ? 0.09 : min(0.7, 0.245 + Double(far) / 2000) }
     static func ease(_ k: Double) -> Double { k * k * k * (10 + k * (6 * k - 15)) }
     /// A gentle curve. It bends most in the middle and is gone at the end, so the last point is exactly the target.
     static func path(_ a: CGPoint, _ b: CGPoint, _ k: Double, bend: Bool) -> CGPoint {

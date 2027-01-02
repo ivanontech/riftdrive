@@ -76,10 +76,10 @@ import Cocoa
         t.schedule(deadline: .now(), repeating: 1 / perSecond, leeway: .milliseconds(1)); t.setEventHandler { MainActor.assumeIsolated(body) }; t.resume(); timer = t
     }
     private func step(_ tag: String) { if let p = CGEvent(source: nil)?.location, p != shownAt { shownAt = p; show(at: p, acting: true, tag: tag) } }
-    /// Ends a follow a moment later, so a quick click can still be noticed. The person's own movement ends it at once.
+    /// Ends a follow a moment later, so the owner can follow where it went. The person's own movement ends it at once.
     func linger() {
         guard timer != nil else { hide(); return }
-        let rest = CGEvent(source: nil)?.location ?? shownAt; until = ProcessInfo.processInfo.systemUptime + 0.6; timer?.cancel()
+        let rest = CGEvent(source: nil)?.location ?? shownAt; until = ProcessInfo.processInfo.systemUptime + 1.8; timer?.cancel()
         tick(60) { [weak self] in
             guard let self else { return }
             let p = CGEvent(source: nil)?.location ?? rest

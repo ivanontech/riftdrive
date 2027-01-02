@@ -21,13 +21,19 @@ Your own choice is kept, also after a restart or an update. The first task may s
 
 **Stop** in the bar, or Control-Shift-Command-Period from any app. Saying "stop" or "stop the task" ends the task and leaves the microphone on; "stop listening" or "mute" turns it off. Moving the mouse during a click also makes it let go.
 
-**Tasks.** Each request is a task with its own state: active, waiting its turn, not finished, blocked, done, stopped, or not confirmed on the screen. If you ask for something else meanwhile, it finishes the first and then does the other. After a restart it still knows what is open: ask "what were we working on", or say "go on". Open tasks are known for two weeks.
+**Tasks.** Each request is a task with its own state: active, waiting its turn, not finished, blocked, done, stopped, or not confirmed on the screen. If you ask for something else meanwhile, it does that first and then goes on with the earlier one. After a restart it still knows what is open: ask "what were we working on", or say "go on". Open tasks are known for two weeks.
 
 **What you see of an answer.** Two sentences, and a question at the end if there is one. The rest is behind *More*. Ask for "all of it" or "in detail" and you get all of it.
 
 **Thinking aloud.** You do not have to speak in commands. Sentences that are no request ("the agents page should be dark", "it needs a column for what each one is doing") used to be held back. Now riftdrive keeps them for three minutes, and when you pause for 6 seconds after two of them it asks your AI model once, without the screen, and shows a brief: what you want, its parts, and what is missing. Nothing is done from a brief. Say "do it" to have it done, "send it to Hermes" to hand it on, or just go on talking and the brief is made again with the new sentences. To do this on purpose, say "I have an idea" or "let me think out loud": then everything you say is a note, also what sounds like a request, until "do it", "send it to Hermes" or "never mind". A request with "riftdrive" in it is still carried out at once. There is no switch for it; *Stricter While Others Talk* turns it off. It uses one request of your plan for each brief.
 
 **Said the way you say it.** "Go to Hermes", "bring up Safari", "show me Notes", "page down", "scroll down a bit" and "scroll up a lot" work at once, without the AI model.
+
+**Several things at once.** Ask for something else while it works, and it becomes a task of its own: done first, then the earlier one goes on where it was. A correction ("make that 950") stays with the task in hand. Say "where are we" for a summary with an opinion, or choose *Tasks > Where Things Stand* for the plain list, which asks no AI.
+
+**Work for other assistants.** Say "ask the SetGlyph chat in Hermes to fix the export". riftdrive finds the chat, writes what the other assistant needs to know, and goes on with your next task. While Talk is on, it opens that chat again after a minute, later less often, at most 12 times within 6 hours, and tells you the result. It waits while you speak or use the mouse or keyboard. It may write up to two messages there by itself when something you asked for is missing. It is built never to say yes, publish, pay or delete for you there, **as far as it recognizes that; it can miss something.** Stop ends the looking; say "check SetGlyph" to begin again.
+
+**Pause.** "Pause for a minute", "hold on", "give me two minutes": riftdrive stops clicking, typing and asking, and then goes on. "Go on" continues sooner. Anything new you ask for ends the pause.
 
 **Go on while I am away.** Off at first: *Tasks > Go On While I Am Away*. Then, in Go, riftdrive goes on with an open task when nobody has used the Mac or spoken to it for 3 minutes. The Mac must be on and its screen unlocked. It waits while a video or call keeps the screen on. It leaves sending, buying, deleting, quitting and commands to you, **as far as it recognizes them; it can miss one**. Move the mouse, press a key or speak, and it stops and tells you what it did. Each task gets two tries until you ask for it again. Up to 100 AI requests a day come from your plan or key.
 

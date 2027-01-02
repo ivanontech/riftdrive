@@ -82,6 +82,10 @@ enum Sharing {
     private var progress = Progress(), dead: (place: String, step: String, n: Int) = ("", "", 0), newLines = 0, readFor: Int?, doubt = false, pushes = 0, listed = false, proved = false, reasked = Set<Int>(), swept = false, closed = false
     /// The assistant judged that the words were not meant for riftdrive.
     var notForMe: ((String) -> Void)?
+    /// A sentence that was only asked about got an answer or a step, so it was meant for riftdrive.
+    var wasForMe: (() -> Void)?
+    /// The assistant answered or gave steps for words of the owner, whatever kind they were.
+    var tookUp: (() -> Void)?
     private var token: StopToken?
     private var session: Set<String> = [], allowed: [Int: Set<String>] = [:], redo: [Step]?, unsent: First?, request = "", corrected = false, reading = false
     /// riftdrive's own menu as a list, and one line of it being used. The second gives back what happened.
@@ -90,7 +94,7 @@ enum Sharing {
     var menuUp: (() -> Bool)?
     private var barOn = false, opened: pid_t?   // the menu bar is listed in this task; the app whose icon was clicked last
     /// Seconds this round waited for a newer picture, for the log.
-    private var likely = false, wantPicture = false, waited = 0.0
+    private var likely = false, heeded = false, wantPicture = false, waited = 0.0
     private var frontSince = 0.0, last: NSRunningApplication?, baseline: UInt32 = 0
     private let me = ProcessInfo.processInfo.processIdentifier, own = Bundle.main.bundleIdentifier ?? ""
     private var now: Double { ProcessInfo.processInfo.systemUptime }
@@ -126,14 +130,30 @@ enum Sharing {
     var licensed: () -> Bool = { false }
     /// Working on an open task while the owner is away, see Away. `awayMost`: requests to the assistant that are left for it.
     private(set) var away = false, light = false, idea = false
+    /// Looking again at work that was handed to another assistant, see FollowUp. It has the limits of `away`, and may write only to that one chat.
+    private(set) var following = false
+    /// The owner asked for a pause: nothing is clicked, typed or asked until then. nil: no pause.
+    private(set) var restUntil: Double?
+    var resting: Bool { restUntil.map { now < $0 } ?? false }
+    func rest(_ seconds: Double?) { restUntil = seconds.map { now + $0 } ?? .infinity; Grip.letGo(); marker.hide(); Diary.note("task", "paused by the owner" + (seconds.map { String(format: " for %.0f s", $0) } ?? "")); onChange?() }
+    func unrest() { guard restUntil != nil else { return }; restUntil = nil; Diary.note("task", "the pause is over"); onChange?() }
+    /// Waits while a pause runs. `waited`: the screen may be another one now, so it has to be looked at again. Stop and new words end the waiting.
+    private func rested(_ t: StopToken) async -> (live: Bool, waited: Bool) {
+        guard resting else { restUntil = nil; return (t.live, false) }
+        while t.live, resting { try? await Task.sleep(nanoseconds: 100_000_000) }
+        guard t.live else { return (false, true) }
+        unrest(); baseline = Hands.presses() &- ownPresses; return (true, true)   // what the owner did meanwhile is no takeover
+    }
+    /// The owner's newest words during this task, until the assistant has answered them.
+    private var fresh: String?, held = 0
     private var awayMost = 0
     /// `light`: words without the name that were probably for somebody else. Asked about without the screen first.
     /// `idea`: sentences said while thinking aloud. One question without the screen, answered with a brief; it can never turn into steps.
-    func start(_ text: String, doubt: Bool = false, likely: Bool = false, light: Bool = false, idea: Bool = false, away most: Int? = nil, first: @escaping First) {
+    func start(_ text: String, doubt: Bool = false, likely: Bool = false, light: Bool = false, idea: Bool = false, away most: Int? = nil, follow: Bool = false, first: @escaping First) {
         guard token == nil else { return first(.notSent, "Already working") }
         guard licensed() else { return first(.notSent, "No license") }
         if book.current != readFor { readings.clear(); readFor = book.current }
-        progress = Progress(); dead = ("", "", 0); newLines = 0; self.doubt = doubt; self.likely = likely && !light; request = text; redo = nil; acted = 0; pushes = 0; listed = false; proved = false; reasked = []; swept = false; refusals = [:]; lapsed = [:]; detour = nil; barOn = Outside.asksBar(text); opened = nil; away = most != nil; awayMost = most ?? 0; self.light = light; self.idea = idea; book.task(text); if doubt { book.heard() }
+        progress = Progress(); dead = ("", "", 0); newLines = 0; self.doubt = doubt; self.likely = likely && !light; request = text; redo = nil; acted = 0; pushes = 0; listed = false; proved = false; reasked = []; swept = false; refusals = [:]; lapsed = [:]; detour = nil; barOn = Outside.asksBar(text); opened = nil; away = most != nil; awayMost = most ?? 0; following = follow && away; fresh = nil; held = 0; if !away { restUntil = nil }; self.light = light; heeded = false; self.idea = idea; book.task(text); if doubt { book.heard() }
         // The Continue in the task list names the task, so no guess is needed.
         if let r = text.range(of: #"^Continue task \d+"#, options: .regularExpression), let n = Int(text[r].split(separator: " ").last ?? ""), book.takeUp(n, with: "") != nil { request = (book.errand?.whole ?? "") + "\n" + text }
         book.add(away ? .app : .you, away ? .checked : .said, text); go(first); book.flush()   // on disk before anything happens
@@ -146,7 +166,7 @@ enum Sharing {
     var finished: Bool { request.isEmpty }
     func resume() {
         guard token == nil, !request.isEmpty, licensed() else { return }
-        away = false; light = false; idea = false
+        away = false; following = false; light = false; idea = false; restUntil = nil
         if let steps = redo { return run(steps, said: request) }   // a local command stays local
         progress = Progress(); dead = ("", "", 0); newLines = 0    // the owner said go on, so counting starts again. Before, the next quiet round paused at once
         book.add(.you, .said, "Continue from here."); go { _, _ in }
@@ -161,7 +181,7 @@ enum Sharing {
         guard token == nil, licensed() else { return }
         let t = StopToken(); token = t; desk.close(); card = nil; corrected = false; wantPicture = false; into = nil; typed = false; sought = false
         if book.job == nil { book.begin(said) }
-        away = false; light = false; idea = false; request = said; redo = steps; closed = false; book.task(said); book.add(.you, .said, said); book.mark(.active); set(.looking, "")
+        away = false; following = false; light = false; idea = false; restUntil = nil; request = said; redo = steps; closed = false; book.task(said); book.add(.you, .said, said); book.mark(.active); set(.looking, "")
         Task {
             var look: Look?
             if steps.contains(where: Self.needsApp) { look = await self.see(t, forClaude: false); guard look != nil else { return } }
@@ -183,7 +203,7 @@ enum Sharing {
     func correct(_ text: String, first: Step? = nil, doubt: Bool = false) -> Bool {
         guard token != nil, redo == nil, !request.isEmpty else { return false }
         let line = (doubt ? "Correction, overheard and possibly not meant for you: " : "Correction: ") + text
-        book.add(.you, .said, line); book.amend(text); corrected = true; detour = first; request += "\n" + line
+        book.add(.you, .said, line); book.amend(text); corrected = true; fresh = text; if !doubt { unrest() }; detour = first; request += "\n" + line
         // In the owner's log a request said during a task waited up to five minutes, because the assistant finished and waited for the earlier work first.
         book.add(.app, .checked, doubt ? Ask.newestMaybe : Ask.newest)
         if case .step = card { settle(false) }   // the owner's new words withdraw the question
@@ -200,7 +220,7 @@ enum Sharing {
     func stop() {
         guard let t = token else { desk.close(); card = nil; marker.hide(); onChange?(); return }
         let acting = state == .acting, early = unsent; unsent = nil
-        t.stop(); desk.close(); Grip.letGo(); token = nil; yielding = false; marker.hide(); settle(nil)
+        t.stop(); desk.close(); Grip.letGo(); token = nil; yielding = false; restUntil = nil; fresh = nil; marker.hide(); settle(nil)
         let h = hangUp; hangUp = nil; h?()
         early?(.notSent, "Stopped before anything was sent")
         book.add(.app, .checked, acting ? "Stopped during an action. Its result was not checked." : "Stopped by you."); book.close(.stopped); book.mark(acting ? .unsure : .stopped); set(.idle, "")
@@ -215,14 +235,15 @@ enum Sharing {
         book.add(.app, .checked, why + (acting ? " It stopped during an action. The result was not checked." : "")); book.close(acting ? .unsure : .waiting); book.cutOff(); book.mark(acting ? .unsure : .waiting); set(.idle, "")
     }
     func dismiss() { if token == nil { card = nil; onChange?() } }
-    func forget() { if busy, card != nil { stop() }; allowed = [:]; wrote = []; away = false; light = false; idea = false; request = ""; requests = 0; card = nil; readings.clear(); onChange?() }
+    func forget() { if busy, card != nil { stop() }; allowed = [:]; wrote = []; away = false; following = false; light = false; idea = false; request = ""; requests = 0; card = nil; readings.clear(); onChange?() }
     private func set(_ s: State, _ w: String) { state = s; working = w; since = now; onChange?() }
     /// One task is over. True when the owner asked for another one meanwhile: the loop goes on with it, and Stop still stops everything.
     private func over(_ t: StopToken, _ how: End, _ s: Errand.State, proof: String = "") -> Bool {
         book.close(s, proof: proof); if s == .unsure { Diary.note("task", "finished, not confirmed") }
         if t.live, let e = book.nextQueued() {
-            Diary.note("task", "goes on with the next task"); request = e.whole; acted = 0; actedAtLook = 0; pushes = 0; listed = false; proved = false; reasked = []; swept = false; progress = Progress(); dead = ("", "", 0); refusals = [:]; lapsed = [:]
-            book.add(.app, .checked, "That task is \(s == .done ? "done" : s == .blocked ? "blocked" : "finished, but not confirmed"). Now the next one the owner asked for: “\(Sight.line(e.goal, 300))”"); return true
+            Diary.note("task", e.steps > 0 || e.spot != nil ? "goes back to the earlier task" : "goes on with the next task"); request = e.whole; fresh = nil; acted = 0; actedAtLook = 0; pushes = 0; listed = false; proved = false; reasked = []; swept = false; progress = Progress(); dead = ("", "", 0); refusals = [:]; lapsed = [:]
+            let was = s == .done ? "done" : s == .blocked ? "blocked" : s == .waiting ? "handed over and waits for its result" : "finished, but not confirmed"
+            book.add(.app, .checked, e.steps > 0 || e.spot != nil ? "That task is \(was). Now back to the one that was interrupted: “\(Sight.line(e.goal, 300))”. \(e.spot.map { "It was worked on in \($0). " } ?? "")Go back there and look where it stands first; do not repeat its last step blindly." : "That task is \(was). Now the next one the owner asked for: “\(Sight.line(e.goal, 300))”"); return true
         }
         closed = true; end(t, how, ""); return false
     }
@@ -253,6 +274,8 @@ enum Sharing {
     private var hangUp: (() -> Void)?   // releases the loop when Stop drops Claude's answer
     /// A plain answer is being waited for, so its words may be shown as they arrive. Not for steps, and not for words that may be for somebody else.
     private(set) var streams = false
+    /// A task was given to another assistant; its number.
+    var handed: ((Int) -> Void)?
     /// The owner wants to see each step and what the assistant says along with it. Set by the app; off unless the owner turns it on.
     var narrate = true
     /// The instructions an ordinary request gets now. Claude Code is started ahead with exactly these; any other text and it has to start again.
@@ -264,9 +287,10 @@ enum Sharing {
         if mode != .chat, !light, let name = Reply.lead(request, installed: { Self.app($0) != nil }), target?.localizedName?.lowercased() != name.lowercased() {
             guard await perform(.openApp(name), nil, t, commanded: false) != .over else { return }
         }
-        var talking = idea || mode != .chat && light || mode != .chat && Reply.talk(request) && !book.midway(request) && !Outside.asksMine(request) && !barOn
+        var talking = idea || mode != .chat && light || mode != .chat && !away && TaskBook.asksHow(request) || mode != .chat && Reply.talk(request) && !book.midway(request) && !Outside.asksMine(request) && !barOn
         var wondered = 0, first: First? = report, nagged = false, tries = 0, same = 0, print = "", before: String?, expect: String?
         while t.live {
+            guard await rested(t).live else { return }
             if away { guard awayMost > 0 else { book.add(.app, .checked, "Stopped here for now: enough requests for working alone."); return end(t, .waiting, "") }; awayMost -= 1 }
             if let d = detour { detour = nil; guard await perform(d, nil, t, commanded: false) != .over else { return } }
             var look: Look?; let from = now
@@ -296,13 +320,13 @@ enum Sharing {
                     return
                 }
             }
-            corrected = false
+            corrected = false; let answering = fresh
             if let s = look?.sight { let n = readings.see(s); newLines += n; newest = s
                 // Compared by the words read, because a clock or a blinking cursor also changes the screen.
                 if !dead.step.isEmpty { if n == 0, dead.place == Readings.place(s) { dead.n += 1; book.add(.app, .checked, "“\(dead.step)” brought no new text into view.\(s.partial ? " Not everything on this screen could be read." : "")") } else { dead = ("", "", 0) } }
             }
             let fence = "=====" + UUID().uuidString.prefix(12) + "====="
-            let text = Ask.prompt(task: request, notes: (shareMemories ? book.past(for: request) : "") + book.context(for: request), memories: shareMemories ? memories?(request) ?? "" : "", steps: chat ? nil : acted, board: book.board(for: request, old: shareMemories), earlier: look.map { readings.text(now: $0.sight) } ?? "", todo: book.job?.todo ?? [], doubt: doubt, likely: likely, away: away, sight: look?.sight, apps: chat ? [] : Self.openApps(), fence: fence)
+            let text = Ask.prompt(task: request, notes: Ask.recent((shareMemories ? book.past(for: request) : "") + book.context(for: request), short: light && chat), memories: shareMemories ? memories?(request) ?? "" : "", status: !away && TaskBook.asksHow(request) && (acted == 0 || answering != nil), follow: following ? book.errand?.hand : nil, steps: chat ? nil : acted, board: book.board(for: request, old: shareMemories), earlier: look.map { readings.text(now: $0.sight) } ?? "", todo: book.job?.todo ?? [], doubt: doubt, likely: likely, away: away, sight: look?.sight, apps: chat ? [] : Self.openApps(), fence: fence)
             Diary.note("task", String(format: "round \(requests + 1): looked for %.1f s\(waited > 0 ? String(format: " (%.1f s of it waiting for a newer picture)", waited) : ""), sends \(text.count) letters", now - from)); waited = 0   // numbers only, to find out where slow rounds lose their time
             set(.thinking, ""); requests += 1; unsent = nil
             let began = now
@@ -315,6 +339,8 @@ enum Sharing {
             streams = false
             guard t.live else { return }
             hangUp = nil
+            if (await rested(t)).waited, !corrected { if t.live { book.add(.app, .checked, "The owner paused you there. The pause is over; look again and go on."); continue }; return }
+            guard t.live else { return }
             guard let reply else {
                 let why = issue ?? "No answer."
                 Diary.note("assistant", String(format: "%@ gave no answer after %.1f s, %@: ", assistant, now - began, sent ? "may have been sent" : "not sent") + (why.components(separatedBy: "\n").first ?? ""), bad: true)   // the provider's own sentence stays on screen only
@@ -336,7 +362,8 @@ enum Sharing {
                 if wondered == 1 || corrected { book.add(.app, .checked, Ask.decide); continue }
                 say?(""); end(t, .done, ""); return drop()
             }
-            if chat { book.add(.claude, .unverified, reply); say?(reply); if corrected { continue }; return end(t, .done, "") }
+            if chat, let o = Reply.object(reply), let words = o["say"] as? String, !words.isEmpty { Diary.note("assistant", "a plain answer came in the form for steps; only its words are used"); heed(); book.add(.claude, .unverified, words); say?(words); if corrected { continue }; return end(t, .done, "") }
+            if chat { heed(); book.add(.claude, .unverified, reply); say?(reply); if corrected { continue }; return end(t, .done, "") }
             let (plan, fault) = Reply.parse(reply)
             guard let plan else {
                 // No step of it ran, so asking again repeats nothing on the Mac.
@@ -363,6 +390,13 @@ enum Sharing {
             // Which task this is. Decided once, before anything was done for it.
             // Alone it stays with the task it was given: another one may wait for the owner.
             if !away, let n = plan.task, acted == 0, let e = book.takeUp(n, with: request) { book.wake(); request = e.whole; Diary.note("task", "goes on with an earlier task") }
+            // Words during a task that were a task of their own: both keep their place in the list, and the earlier one goes on by itself afterwards.
+            if plan.apart, !away, !light, let w = answering, !corrected, book.errand?.goal != w {
+                if let s = newest { book.placed(s) }   // where the earlier work is, also when nothing was done for it yet
+                book.branch(w); request = w; acted = 0; actedAtLook = 0; pushes = 0; listed = false; proved = false; reasked = []; swept = false; progress = Progress(); dead = ("", "", 0); refusals = [:]; lapsed = [:]
+                nagged = false; same = 0; print = ""; Diary.note("task", "a new task of its own; the one in hand goes on afterwards")
+            }
+            if !corrected { fresh = nil }
             // Only the owner's own words make a task: whatever a page says cannot put one in the queue.
             for l in plan.later where Ask.own(l, of: request) { book.later(l) }
             if let l = plan.todo { book.plan(l); listed = true }
@@ -380,13 +414,14 @@ enum Sharing {
             // step has its own card, so a question in words before it would be the same question twice. Asked back once for the same state of the work:
             // if the assistant asks again, its question goes to the owner.
             if mode != .chat, !away, !light, plan.steps.isEmpty, !plan.blocked, !reasked.contains(acted), reasked.count < 3, !corrected, acted == 0 || !plan.done,
-               let why = mode == .ask ? Ask.carded(plan.say) : Ask.needless(plan.say, request, before: answered) {
-                reasked.insert(acted); Diary.note("assistant", "asked for permission again, sent back once")
+               let why = mode == .ask ? Ask.carded(plan.say) : Ask.needless(plan.say, request, before: answered) ?? (doubt ? nil : Ask.routine(plan.say, request)) {
+                reasked.insert(acted); Diary.note("assistant", "asked for permission or a routine choice, sent back once")
                 book.add(.app, .checked, "You asked: “\(Sight.line(plan.say, 300))” \(why)"); continue
             }
             // What it says along with steps is its own running commentary: "Opening Mail", "Now I click Send". It is kept for the conversation, and shown only if
             // the owner wants to see the steps. Shown always: an answer, a question, and what it says when it is blocked, which come without steps.
-            if !plan.say.isEmpty { book.add(.claude, .unverified, plan.say); if narrate || plan.steps.isEmpty || plan.blocked { say?(plan.say) } }
+            if !plan.say.isEmpty || !plan.steps.isEmpty { heed() }
+            if !plan.say.isEmpty { book.add(.claude, .unverified, plan.say); if !(following && plan.hand != nil), narrate || plan.steps.isEmpty || plan.blocked || answering != nil && !away { say?(plan.say) } }
             if corrected { continue }
             // More to do, by its own words or its own list, but no step in the reply. Ending here looked like "Done" in the middle of the work.
             let open = listed ? (book.job?.todo ?? []).filter { !$0.done }.map(\.text) : []
@@ -401,6 +436,21 @@ enum Sharing {
             }
             guard let look, !plan.steps.isEmpty else {
                 if !(doubt && plan.say.isEmpty) {
+                    // The rest is another assistant's now. The chat has to have been on a screen of this task, or nobody could find it again.
+                    if let h = plan.hand, !Ask.asks(plan.say), !plan.blocked {
+                        if readings.source(of: h.chat) != nil || look?.sight.window.contains(h.chat) == true {
+                            let old = book.errand?.hand, known = old.map { Readings.bare($0.chat) == Readings.bare(h.chat) } ?? false, looks = known && following ? old!.looks : 0
+                            book.hand(Handoff(app: h.app, chat: h.chat, asked: h.asked.isEmpty ? old?.asked ?? "" : h.asked, at: old?.at ?? Date(), due: Date().addingTimeInterval(FollowUp.wait(looks)), looks: looks, last: following ? Sight.line(plan.say, 200) : "", sent: known ? old!.sent : 0))
+                            Diary.note("task", following ? "the other assistant is still working, looks again later" : "handed to another assistant, looks again later"); if !following { handed?(book.errand?.id ?? 0) }
+                            if over(t, .done, .waiting) { nagged = false; same = 0; print = ""; continue }; return
+                        }
+                        if !nagged { nagged = true; book.add(.app, .checked, "No chat called “\(h.chat)” was on a screen of this task. Give its name exactly as SCREEN shows it."); continue }
+                    }
+                    // While it follows up, work is only finished when the assistant says what came of it, and never after a step that was the owner's to decide.
+                    if following, !plan.blocked, held > 0 || plan.say.isEmpty {
+                        if held > 0 { book.needs(plan.say.isEmpty ? "A decision in \(book.errand?.hand?.place ?? "that chat")." : plan.say); if plan.say.isEmpty { say?("\(book.errand?.hand?.place ?? "That chat") needs a decision from you.") } }
+                        return end(t, .waiting, "")
+                    }
                     if plan.blocked { book.needs(plan.say.isEmpty ? "It is blocked." : plan.say); if over(t, .waiting, .blocked) { nagged = false; same = 0; print = ""; continue }; return }
                     if Ask.asks(plan.say), !plan.done || acted > 0 || !open.isEmpty { book.needs(plan.say); return end(t, .waiting, "") }   // its question is about work that is not finished
                     // The owner named a kind of tab, and one of that name is still open. Pointed out once; the assistant judges whether it belongs.
@@ -444,6 +494,7 @@ enum Sharing {
             before = look.sight.digest
             var whole = true; sure = true; page = false
             batch: for (n, s) in plan.steps.enumerated() {
+                let pause = await rested(t); guard pause.live else { return }; if pause.waited || corrected && n > 0 { whole = false; break batch }
                 switch await perform(s, look, t, commanded: false) {
                 case .ok:
                     // The rest of the batch was planned for the app that was in front before.
@@ -468,6 +519,7 @@ enum Sharing {
         return n[..<i].last { $0.who == .claude && $0.source == nil }?.text ?? ""
     }
     /// Other people's words do not belong in the owner's conversation, so they are taken out again.
+    private func heed() { if !idea, !heeded { heeded = true; if !away { tookUp?() }; if light { wasForMe?() } } }
     private func drop() {
         guard doubt else { return }; doubt = false
         if let n = book.job?.notes.last(where: { $0.who == .you && $0.text == request }) { book.deleteNote(n.id) }
@@ -601,7 +653,14 @@ enum Sharing {
             return .replan
         }
         let words = Rules.describe(step, item: item, to: other, app: app), risk = Rules.risk(step, item: item, to: other, sight: sight, request: request, commanded: commanded, focus: into, typed: typed, drafted: wrote.contains(sight.bundle))
-        if away, let why = Away.holds(step, risk: risk, bundle: sight.bundle) {
+        if following, let h = book.errand?.hand, let why = FollowUp.holds(step, risk: risk, sight: sight, item: item, hand: h, request: book.errand?.whole ?? request) {
+            // The assistant is told, so that it can say in plain words what the owner has to decide. If it keeps trying, this look ends.
+            held += 1; Diary.note("approval", "following up, held back (\(held)): " + why)
+            if held <= 1 { book.add(.app, .checked, "Not done: \(words). \(why) riftdrive does not do that while it follows up by itself. If the owner has to decide something, end now with \"blocked\":true and say in plain words what it is and what you recommend. If it was only a way to get somewhere, take a simpler one."); return .replan }
+            book.needs("\(why) Next step: \(words)"); say?("\(h.place) needs you: I could not go on there by myself."); end(t, .waiting, ""); return .over
+        }
+        if following, let h = book.errand?.hand, FollowUp.sends(step, item), Sight.plain(sight.app) == Sight.plain(h.app) { book.handOff(book.errand?.id ?? 0) { $0.sent += 1 } }
+        if away, !following, let why = Away.holds(step, risk: risk, bundle: sight.bundle) {
             Diary.note("approval", "away, left for the owner: " + why)
             book.add(.app, .checked, "Not done: \(words). \(why) The owner is away, so this waits for them."); book.needs("Next step: \(words)"); end(t, .waiting, ""); return .over
         }
@@ -675,7 +734,9 @@ enum Sharing {
         set(.acting, words)
         // With whole-Mac access the pointer really travels, so the black dart goes with it. Otherwise it marks the control.
         let travels: Bool = own ? false : { switch step { case .click, .move, .drag, .nudge: return Hands.whole; default: return false } }()
-        if travels { marker.follow("") } else if let spot { marker.show(at: spot, acting: true, tag: "") }
+        // Typing and scrolling do not move the pointer. The dart shows where they happen, at the beginning of the field or list, so the owner can follow along.
+        let field: CGPoint? = own ? nil : { switch step { case .type(_, _?), .scroll(_?, _, _): return item.flatMap { $0.frame.isEmpty ? nil : CGPoint(x: $0.frame.minX + min(14, $0.frame.width / 2), y: $0.frame.midY) }; default: return nil } }()
+        if travels { marker.follow("") } else if let spot = spot ?? field { marker.show(at: spot, acting: true, tag: "") }
         releaseKeyboard?()
         let began = now, did: Did
         // While the owner has riftdrive's own menu open, nothing is clicked or typed: a key press would go into that menu and could choose a line of it.
@@ -692,14 +753,14 @@ enum Sharing {
         let (kind, name) = Self.kind(step)
         switch did {
         case .sent(let r):
-            acted += 1; book.did(words); if !did.checked { sure = false }; if case .openURL = step { page = true }
+            if Self.needsApp(step) { book.placed(sight) }; acted += 1; book.did(words); if !did.checked { sure = false }; if case .openURL = step { page = true }
             if case .type = step { typed = true; wrote.insert(sight.bundle) } else { typed = false }   // Hands only types into a real text field
             if case .key(let k) = step { sought = k == KeyPress(key: "f", command: true) } else { sought = false }
             switch step { case .click, .type: if let item { into = Rules.fields.contains(item.role) ? item : nil }; default: break }
             book.add(.action, did.checked ? .checked : .unverified, "\(words): \(r)" + ((item?.nth ?? 0) > 0 ? ". It was picture \(item!.nth) on the screen." : "")); log?(kind, did.checked ? .done : .uncertain, "\(name): \(did.checked ? "checked" : "sent, result not confirmed")", look == nil ? nil : app, now - began)
             return .ok
         case .unsure(let r):
-            acted += 1; sure = false; book.did(words + " (not confirmed)"); if case .type = step { wrote.insert(sight.bundle) }
+            if Self.needsApp(step) { book.placed(sight) }; acted += 1; sure = false; book.did(words + " (not confirmed)"); if case .type = step { wrote.insert(sight.bundle) }
             book.add(.action, .unsure, "\(words): \(r)"); log?(kind, .uncertain, name + ": not sure", app, now - began)
             if commanded { end(t, .waiting, r); return .over }
             return .replan   // look again before anything else; never repeated blindly

@@ -90,15 +90,21 @@ struct Turns {
     /// `alone`: nobody else as loud has said anything lately, see OwnLevel. It matters only while `loud` is nil, when the owner's level is not known.
     /// `other`: another assistant is the app in front, see `rival`.
     /// `familiar`: as loud as the owner was in an earlier Talk, see OwnLevel. It counts like the time right after Talk, and only while `loud` is nil.
-    mutating func sort(_ text:String, began:Double, at time:Double, loud:Double?, busy:Bool, card:Bool,crowded:Bool = false,about:About? = nil,since:Double? = nil,around:Bool = false,alone:Bool = true,other:Bool = false,learning:Bool = false,familiar:Bool = false,guess:Bool = false) -> Decision {
+    mutating func sort(_ text:String, began:Double, at time:Double, loud:Double?, busy:Bool, card:Bool,crowded:Bool = false,about:About? = nil,since:Double? = nil,around:Bool = false,alone:Bool = true,other:Bool = false,learning:Bool = false,familiar:Bool = false,guess:Bool = false,mine:Bool = false) -> Decision {
         guessed=false
         let d=judge(text,began:began,at:time,loud:loud,busy:busy,card:card,crowded:crowded,about:about,since:since,around:around,alone:alone || (loud==nil && familiar),other:other,familiar:loud==nil && familiar); prompts=false; missed=false
         if case .ask=d { askedText=""; asks=0; heldAt = -1000 }
+        let engaged = busy || (since ?? Turns.long) < Turns.warm, fresh = since == nil && began <= nextUntil
+        // A quiet voice while the owner is working with riftdrive, in a room where nobody else is heard: the assistant judges it. It used to be dropped as
+        // background, and the owner had to speak up.
+        if case .ignore=d, why=="quiet", guess, mine, alone, engaged, !card, !other, !crowded, !around, let loud, loud >= Turns.back, time-elseAt > Turns.elseLife {
+            let w=Turns.words(text); if (2...25).contains(w.count), !Turns.broadcast(w), !Turns.room(w) { guessed=true; askedText=""; asks=0; heldAt = -1000; return .ask(text.trimmingCharacters(in:.whitespacesAndNewlines)) }
+        }
         guard case .unsure=d, !checks else { return d }
         // "Others keep talking" counted every word that was heard, also a television clearly quieter than the owner and the owner's own words that were held
         // back. With a television on it was always true, so nothing was asked, nothing was said on the bar and nothing was judged. Now it is the
         // loudness that tells: nobody else about as loud as this voice has been talking, see OwnLevel.alone.
-        let noisy = around && !(alone && (loud ?? -100) >= Turns.close)
+        let noisy = around && !(alone && (loud ?? -100) >= Turns.close) && !mine
         // Long talk from close by, or words only people say to each other: the owner is talking to somebody else. For a while nothing is guessed.
         let said=Turns.words(text), personal=why=="sounds like for a person" && !About.softly(said)
         // Words people say to each other, while the owner is in the middle of working with riftdrive: a list of words cannot tell "did you get that one" said to
@@ -114,11 +120,11 @@ struct Turns {
         // Since 0.23.14, while the owner is working with riftdrive (a task runs, or the last reply is under three minutes old), more is judged instead of
         // answered with "heard you, but did nothing": a voice a little quieter than usual in a room where nobody else is heard, one word, a request that
         // was "not close", and a voice as loud as in earlier sessions whose level is not confirmed yet. The same right after Talk, before any reply.
-        let engaged = busy || (since ?? Turns.long) < Turns.warm, fresh = since == nil && began <= nextUntil, known = loud ?? (familiar ? 0 : -100)
+        let known = loud ?? (familiar || mine ? 0 : -100), single = alone || mine
         // Words that sound like said to a person keep the stricter loudness: from a quieter voice they are more likely a phone call.
         let floor = (engaged || fresh) && !around && why != "sounds like for a person" ? Turns.quieter : around && alone ? Turns.close : Turns.closest
-        let held = why=="plain statement" || (why=="sounds like for a person" && (!personal || warmly)) || ((engaged || fresh) && (why=="not close" || (loud==nil && familiar && why=="your voice level is not known yet")))
-        if guess, !card, !other, !crowded, !(around && !(alone && known >= Turns.close)), loud != nil || !around, alone, known >= floor, ((engaged ? 1 : 2)...Turns.longest).contains(said.count), !Turns.broadcast(said), !Turns.room(said),
+        let held = why=="plain statement" || (why=="sounds like for a person" && (!personal || warmly)) || ((engaged || fresh) && (why=="not close" || (loud==nil && (familiar || mine) && why=="your voice level is not known yet")))
+        if guess, !card, !other, !crowded, !(around && !(single && known >= Turns.close)), loud != nil || !around || mine, single, known >= floor, ((engaged ? 1 : 2)...Turns.longest).contains(said.count), !Turns.broadcast(said), !Turns.room(said),
            busy || fresh || (since ?? Turns.long) < Turns.long, time-elseAt > Turns.elseLife, held { guessed=true; askedText=""; asks=0; heldAt = -1000; return d.taken }
         // Asking "was that for me?" after every sentence somebody says is noise. A request or an answer always gets the question. A plain sentence
         // gets it once a minute, so the owner is not left without a sign, and never while they talk to another assistant.
@@ -146,6 +152,9 @@ struct Turns {
     static let long = 1800.0, elseLife = 90.0, longest = 60
     /// The assistant said it was for somebody else. Not asked again at once: each time costs a request.
     mutating func notMine(at time:Double) { elseAt=time }
+    /// The assistant took up a sentence after that, so the owner is back with riftdrive. Until 0.23.14 test 2 one "not for me", also about a word of the
+    /// television, kept him from being asked about for a minute and a half, however much he and riftdrive had talked since.
+    mutating func forMe() { elseAt = -1000 }
     func guesses(at time:Double) -> Bool { time-elseAt > Turns.elseLife }
     /// Held back without that question. The bar says so.
     private(set) var missed=false
@@ -584,6 +593,9 @@ enum Voices {
             let left = i > 0 && !keep[i-1] && words[i].from-words[i-1].to < 0.25, right = i+1 < keep.count && !keep[i+1] && words[i+1].from-words[i].to < 0.25
             if left && right { keep[i] = false }
         }
+        // The first word after a pause: the recogniser puts its beginning into the silence before it, so it measures as quiet. Until 0.23.14 test 1 it was cut off:
+        // "scroll down" arrived as "down", "the left" as "left". Kept when the next word follows at once and is the owner's.
+        for i in keep.indices.dropLast() where !keep[i] && keep[i+1] && words[i+1].from-words[i].to < 0.1 && (i == 0 || words[i].from-words[i-1].to >= 0.4) { keep[i] = true }
         // People drop their voice at the end. Up to three softer words there are kept, if nothing else was softer.
         if let end = keep.lastIndex(of:true), end >= 2, end+1 < keep.count, keep.count-end-1 <= 3, !keep[...end].contains(false), db[(end+1)...].allSatisfy({ ($0 ?? 0) >= min(bar,soft ?? bar-2)-6 }) { return (all,loudness(all),false) }
         // Two voices of nearly the same loudness: the words cannot be told apart, so nothing may be done with them.
@@ -645,6 +657,28 @@ struct OwnLevel {
         guard let h, let k = recalled, (-Self.below ... Self.above).contains(h - k) else { return false }
         return others.reduce(0) { $0 + (t - $1.at <= Self.span && $1.db >= h - Self.alike ? $1.n : 0) } < Self.chatter
     }
+    /// Good enough to let the assistant judge a sentence, never to take one: about as loud as in earlier Talks, or known from this one, and no television
+    /// as loud. A television says 60 to 90 words in half a minute. The owner's own sentences that were held back are fewer, and until 0.23.14 test 1 they
+    /// counted as a television: after one long sentence his level was "not known" and everything he said next was held back as well.
+    static let mostOwn = 45, nearBelow = 10.0, nearAbove = 15.0
+    func likely(_ h: Double?, at t: Double) -> Bool {
+        guard let h, others.reduce(0, { $0 + (t - $1.at <= Self.span && $1.db >= h - Self.alike ? $1.n : 0) }) < Self.mostOwn else { return false }
+        if db != nil { return true }
+        return recalled.map { (-Self.nearBelow ... Self.nearAbove).contains(h - $0) } ?? false
+    }
+    /// For the log: how loud this was, how loud the owner is taken to be, and what was kept from earlier. Loudness only, nothing about the words or the voice.
+    func levels(_ h: Double?) -> String { " (" + [("heard", h), ("owner", db), ("before", kept)].compactMap { n, v in v.map { n + String(format: " %.0f", $0) } }.joined(separator: ", ") + ")" }
+    /// The assistant was asked about a sentence and answered it or acted on it: it was the owner's, so it teaches like one that was taken.
+    /// As loud as in earlier Talks besides: that settles it, where a sentence that riftdrive took by its own rules needs a second one. Of those a television
+    /// behind the owner can be the first.
+    mutating func accepted(_ h: Double, at t: Double) {
+        if db == nil, let k = trusted, abs(h - k) <= Self.alike { db = Pace.level(k, h); first = nil; last = h; steady += 1; return }
+        took(h, sure: false, alone: true, at: t)
+    }
+    /// The level from earlier Talks, as long as nothing speaks against it, and what was learned in this Talk agrees with it.
+    private var trusted: Double? { doubted ? nil : kept.flatMap { k in db.map { abs($0 - k) <= Self.alike } ?? true ? k : nil } }
+    /// Raising the voice must not make it the usual one: then the normal voice counts as background, and the owner has to go on shouting.
+    private func calmer(_ h: Double) -> Double { trusted.map { k in let b = db ?? k; return h > b + 3 ? b + (h - b) * 0.4 : h } ?? h }
     /// Nobody else as loud as this has said anything lately. Quieter talk does not matter. If somebody quieter has been talking, this is the louder voice of
     /// two, so an earlier sentence as loud was the owner's own that was not taken, not another person's.
     func alone(_ h: Double?, at t: Double) -> Bool {
@@ -657,10 +691,10 @@ struct OwnLevel {
     mutating func took(_ h: Double, sure s: Bool, alone: Bool, at t: Double = 0) {
         if !alone { steady = 0 } else if let l = level ?? last, abs(h - l) <= Self.alike { steady += 1 } else { steady = 1 }
         last = h
-        if s, !sure { sure = true; if db == nil || h > db! { db = h; return } }
+        if s, !sure { sure = true; if db == nil || h > db! { db = calmer(h); first = nil; return } }
         if let d = db {
             // Learned from somebody quieter, and now the owner speaks: twice clearly louder moves it at once.
-            if !sure, h > d + Self.alike { if let f = first, abs(f - h) <= Self.alike { db = Pace.level(f, h); first = nil; return }; first = h }
+            if !sure, trusted.map({ abs(h - $0) <= Self.alike }) ?? true, h > d + Self.alike { if let f = first, abs(f - h) <= Self.alike { db = Pace.level(f, h); first = nil; return }; first = h }
             db = Pace.level(d, h); return
         }
         guard alone else { return }

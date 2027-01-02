@@ -2,6 +2,18 @@
 
 Newest first. The full notes of each version, with what was tested, are in [docs/releases](docs/releases).
 
+## 0.23.14 test 2
+What changed since 0.23.14 test 1:
+- A normal voice is heard again: your own held-back sentences no longer count as a television.
+- Raising your voice no longer makes the raised voice the usual one, and a softer voice is judged while you work with riftdrive.
+- The first word of a sentence is no longer cut off.
+- Something else you ask for during a task becomes a task of its own; the earlier one goes on afterwards where it was.
+- Work given to another assistant, for example a chat in Hermes, is looked at again while Talk is on, and you get the result with an opinion.
+- "Pause for a minute", "hold on" and "go on" work at once.
+- "Where are we?" is answered from the list of tasks.
+- Fewer questions about things that can be undone.
+- The pointer is slower and the dart stays longer, also where riftdrive types.
+
 ## 0.23.14 test 1
 What changed since 0.23.13:
 - Your newest words come first: what you say while riftdrive works is done before the earlier work goes on.
