@@ -93,7 +93,7 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
     var soundAt:Double?, wordLag:Double?
     /// Where on the sound's own clock the last written word ended, and whether this phrase was ended by the silence of the room. For the pace and the log.
     var wordEnd:Double?, bySound=false
-    var voice="", entryVoice=false, filledAt=0.0, latency=Latency(), handsFree=true, model="", lastSay="", connecting=false, modeChosen=false, hint="", hintAt = -100.0, shownAt=0.0, shownText="", replying=false, stoppedAt = -100.0
+    var voice="", entryVoice=false, filledAt=0.0, latency=Latency(), handsFree=true, model="", lastSay="", connecting=false, modeChosen=false, hint="", hintAt = -100.0, heldHintAt = -100.0, barOK=true, shownAt=0.0, shownText="", replying=false, stoppedAt = -100.0
     var finals=[Voices.Word](), drafts=[Voices.Word](), mineLevel:Double?, spokeAt:Double?, heardFrom:Double?, typedAt:Double?, nearby=Crowd(), crowd=0, blurred=false, ear=StopEar(), stopBy="Stop button, shortcut or menu", renewing=false, renewed=false, renewals=[Double](), cardNote=""
     var ownerLevel:Double? { learned.level }
     var micCode="", levelBefore:Double?      // which microphone the level belongs to and what was kept for it, see VoiceMemory
@@ -265,6 +265,7 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
         let by=stopBy; stopBy="Stop button, shortcut or menu"
         holdAway()
         if isLive { Diary.note("stop",by); history.add(.stop,.stopped,"Stop pressed, spoken, or Mac going to sleep"); outcome="Stopped" }
+        ideas.end()   // Stop ends thinking aloud too. Notes from before Stop came back as a brief after the next Talk.
         reset(); halt("")
     }
     /// The Mac goes to sleep or riftdrive is quit: the task in hand stays open instead of counting as stopped by the owner.
@@ -554,10 +555,10 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
             guard let self else { return }
             self.turns.notMine(at:self.now)
             // Only asked about: nothing was learned from it, so nothing is taken back.
-            if self.agent.light { self.nearby.heard(Turns.words(r).count,at:self.now); self.turns.talk(at:self.now,for:-1); self.turns.remember(r,at:self.now); self.paint(Turns.againHint); self.hintAt=self.now+4; return }
+            if self.agent.light { self.nearby.heard(Turns.words(r).count,at:self.now); self.turns.talk(at:self.now,for:-1); self.turns.remember(r,at:self.now); if self.now-self.heldHintAt>=30 { self.paint(Turns.againHint); self.hintAt=self.now+4; self.heldHintAt=self.now }; return }
             // Somebody else was talking: their words count as that, their loudness is forgotten, and listening without the name does not start again.
             self.nearby.heard(Turns.words(r).count,at:self.now); self.learned.wrong(words:Turns.words(r).count,at:self.now); if self.learned.worth==nil { VoiceMemory.undo(to:self.levelBefore,self.micCode) }; self.turns.talk(at:self.now,for:-1)
-            self.turns.remember(r,at:self.now); self.paint(Turns.againHint); self.hintAt=self.now+4
+            self.turns.remember(r,at:self.now); if self.now-self.heldHintAt>=30 { self.paint(Turns.againHint); self.hintAt=self.now+4; self.heldHintAt=self.now }
         }
         agent.onChange={ [weak self] in self?.paintFace() }
         agent.narrate=showSteps
@@ -1044,7 +1045,9 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
         let heardAt=mineLevel, loud=learned.next(heardAt,at:now), familiar=learned.familiar(heardAt,at:now)
         if (loud ?? -100) >= Turns.close || text.range(of:Turns.name,options:.regularExpression) != nil { ownerAt=now; if agent.away, !Turns.isStop(text) { ownerBack() } }
         // Not asked with a password in it, and not while nothing could be sent.
-        let guess = !stricter && !blurred && connected && planOK && link.online && !remoteBusy && !screen.busy && !queue.paused && queue.items.allSatisfy { $0.state != .ready && $0.state != .sending } && !Secrets.found(text)
+        // While a task runs, a question to the assistant is under way most of the time. That used to switch this off, so during a task a sentence was held
+        // back with "heard you, but did nothing" where the same sentence a second later was judged. Now the running task gets it, see below.
+        let guess = !stricter && !blurred && connected && planOK && link.online && !screen.busy && !queue.paused && (agent.busy || (!remoteBusy && queue.items.allSatisfy { $0.state != .ready && $0.state != .sending })) && !Secrets.found(text)
         let windowOpen=turns.open(at:began), since=began-lastReplyAt, warm=windowOpen || since<Turns.warm
         let about=About(request:agent.asked,reply:lastReply,app:agent.target?.localizedName ?? ""), repeated=turns.repeats(text,at:now), alone=learned.alone(heardAt,at:now)
         var verdict=turns.sort(text,began:began,at:now,loud:loud,busy:agent.busy,card:agent.card != nil || planCard || backCard || recover != nil,crowded:stricter && nearby.on(at:now),about:about,since:lastReply.isEmpty ? nil : since,around:nearby.nonstop(at:now),alone:alone,other:Turns.rival(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""),learning:learned.db==nil,familiar:familiar,guess:guess); let guessed=turns.guessed
@@ -1059,9 +1062,12 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
         if verdict != .stop, agent.card != nil || planCard || backCard, Turns.nearStop(text) { Diary.note("stop","close to a stop phrase while a question was on screen"); verdict = .stop }
         // How long it took: from the end of the last word's sound to now, and how far the written word was behind the sound. Numbers only.
         let timing=soundAt.map { String(format:", decided %.1f s after the last word",now-$0) }.map { $0+(wordLag.map { String(format:", its text came %.1f s after its sound",$0) } ?? "")+(bySound ? ", ended by the silence of the room" : "") } ?? ""; soundAt=nil; wordLag=nil; wordEnd=nil; bySound=false
-        do { let kind:String; switch verdict { case .stop: kind="stop"; case .ignore: kind="ignored"; case .summoned: kind="name only"; case .unsure: kind=turns.checks && !mixed ? "answered on the bar, nothing sent" : "unsure"; case .ask: kind=guessed ? "asking the assistant whether it was for riftdrive"+(agent.busy ? ", after this task" : "") : "taken"; case .more: kind="unfinished, waiting" }
+        do { let kind:String; switch verdict { case .stop: kind="stop"; case .ignore: kind="ignored"; case .summoned: kind="name only"; case .unsure: kind=turns.checks && !mixed ? "answered on the bar, nothing sent" : "unsure"; case .ask: kind=guessed ? "asking the assistant whether it was for riftdrive"+(agent.busy ? ", within the running task" : "") : "taken"; case .more: kind="unfinished, waiting" }
             let w=Turns.words(text)   // numbers only, never the words
-            Diary.note("voice","\(kind), level "+(loud.map { String(format:"%+.0f dB",$0) } ?? (familiar ? "like before, not confirmed yet" : "not learned yet"))+", shape \(Turns.shape(w,busy:agent.busy)), \(w.count) words"+(windowOpen ? ", no name needed" : "")+(stricter && nearby.on(at:now) ? ", others talking" : "")+(mixed ? ", mixed with other talk" : "")+(agent.card != nil || planCard || backCard ? ", question on screen" : "")+(turns.why.isEmpty || kind=="taken" ? "" : ", because: "+turns.why)+(kind=="unsure" && !mixed && turns.prompts ? ", said on the bar to say it again" : kind=="unsure" && !mixed ? (turns.missed ? ", said so on the bar" : ", nothing shown") : "")+timing,bad:kind=="unsure") }
+            // The line about words that were held back: for a short sentence, and once in half a minute. It came after every long sentence the owner said to
+            // somebody else, and again and again.
+            barOK = w.count<=25 && now-heldHintAt>=30
+            Diary.note("voice","\(kind), level "+(loud.map { String(format:"%+.0f dB",$0) } ?? (familiar ? "like before, not confirmed yet" : "not learned yet"))+", shape \(Turns.shape(w,busy:agent.busy)), \(w.count) words"+(windowOpen ? ", no name needed" : "")+(stricter && nearby.on(at:now) ? ", others talking" : "")+(mixed ? ", mixed with other talk" : "")+(agent.card != nil || planCard || backCard ? ", question on screen" : "")+(turns.why.isEmpty || kind=="taken" ? "" : ", because: "+turns.why)+(kind=="unsure" && !mixed && !turns.checks && !barOK ? ", nothing shown" : kind=="unsure" && !mixed && turns.prompts ? ", said on the bar to say it again" : kind=="unsure" && !mixed ? (turns.missed ? ", said so on the bar" : ", nothing shown") : "")+timing,bad:kind=="unsure") }
         switch verdict { case .ignore,.unsure: if !mixed { learned.passed(heardAt,words:Turns.words(text).count,at:now) }; default: break }
         if thinksAloud(verdict,text,mixed:mixed,from:from) { return }
         switch verdict {
@@ -1073,9 +1079,11 @@ final class Canvas: NSView { override var isFlipped:Bool { true } }
         case .more: paint("go on, I am listening")
         case .unsure:
             if turns.checks, !mixed { paint(Turns.heardYou(known:ownerLevel != nil,ready:windowOpen || plainOK)); hintAt=now+4 }      // shown for 8 s
-            else if mixed || turns.prompts { paint(mixed ? "someone else is talking as loud as you, please say it again" : Turns.againHint); hintAt=now+4 }
-            else if turns.missed { paint(Turns.missedHint(other:turns.why=="another assistant is in front")); hintAt=now+4 }      // shown for 8 s
-        case .ask(let q) where guessed: askIfMine(q)
+            else if !barOK {}
+            else if mixed || turns.prompts { paint(mixed ? "someone else is talking as loud as you, please say it again" : Turns.againHint); hintAt=now+4; heldHintAt=now }
+            else if turns.missed { paint(Turns.missedHint(other:turns.why=="another assistant is in front")); hintAt=now+4; heldHintAt=now }      // shown for 8 s
+        // While a task runs, the task gets it at once, marked as possibly not meant for riftdrive. It used to wait until the task was over.
+        case .ask(let q) where guessed: if agent.busy, agent.correct(q,doubt:true) { paint("") } else { askIfMine(q) }
         case .ask(let q):
             if let h=heardAt { learned.took(h,sure:repeated || Turns.confirms(Turns.words(text)) || text.range(of:Turns.name,options:.regularExpression) != nil,alone:alone,at:now); if let l=learned.worth { VoiceMemory.save(l,micCode) } }   // a stray first sentence must not set the level
             // Without the name, the assistant judges first whether it was meant for it. That is part of the same request.

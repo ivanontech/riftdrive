@@ -184,6 +184,8 @@ enum Sharing {
         guard token != nil, redo == nil, !request.isEmpty else { return false }
         let line = (doubt ? "Correction, overheard and possibly not meant for you: " : "Correction: ") + text
         book.add(.you, .said, line); book.amend(text); corrected = true; detour = first; request += "\n" + line
+        // In the owner's log a request said during a task waited up to five minutes, because the assistant finished and waited for the earlier work first.
+        book.add(.app, .checked, doubt ? Ask.newestMaybe : Ask.newest)
         if case .step = card { settle(false) }   // the owner's new words withdraw the question
         onChange?(); return true
     }

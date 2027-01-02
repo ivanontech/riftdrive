@@ -111,9 +111,15 @@ struct Turns {
         // Not held up by a running task: it is asked about when the task is over. Nor by "he" or "I said", which the owner says as often as a film does.
         // A little quieter than usual counts only as the louder voice of two: with a quieter television running it is known which one the owner is. In a
         // quiet room a voice 5 dB down may as well be a television alone.
-        let floor = around && alone ? Turns.close : Turns.closest
-        if guess, !card, !other, !crowded, !noisy, alone, (loud ?? -100) >= floor, (2...Turns.longest).contains(said.count), !Turns.broadcast(said), !Turns.room(said),
-           let since, since < Turns.long, time-elseAt > Turns.elseLife, why=="plain statement" || (why=="sounds like for a person" && (!personal || warmly)) { guessed=true; askedText=""; asks=0; heldAt = -1000; return d.taken }
+        // Since 0.23.14, while the owner is working with riftdrive (a task runs, or the last reply is under three minutes old), more is judged instead of
+        // answered with "heard you, but did nothing": a voice a little quieter than usual in a room where nobody else is heard, one word, a request that
+        // was "not close", and a voice as loud as in earlier sessions whose level is not confirmed yet. The same right after Talk, before any reply.
+        let engaged = busy || (since ?? Turns.long) < Turns.warm, fresh = since == nil && began <= nextUntil, known = loud ?? (familiar ? 0 : -100)
+        // Words that sound like said to a person keep the stricter loudness: from a quieter voice they are more likely a phone call.
+        let floor = (engaged || fresh) && !around && why != "sounds like for a person" ? Turns.quieter : around && alone ? Turns.close : Turns.closest
+        let held = why=="plain statement" || (why=="sounds like for a person" && (!personal || warmly)) || ((engaged || fresh) && (why=="not close" || (loud==nil && familiar && why=="your voice level is not known yet")))
+        if guess, !card, !other, !crowded, !(around && !(alone && known >= Turns.close)), loud != nil || !around, alone, known >= floor, ((engaged ? 1 : 2)...Turns.longest).contains(said.count), !Turns.broadcast(said), !Turns.room(said),
+           busy || fresh || (since ?? Turns.long) < Turns.long, time-elseAt > Turns.elseLife, held { guessed=true; askedText=""; asks=0; heldAt = -1000; return d.taken }
         // Asking "was that for me?" after every sentence somebody says is noise. A request or an answer always gets the question. A plain sentence
         // gets it once a minute, so the owner is not left without a sign, and never while they talk to another assistant.
         let w=Turns.words(text), plain=Turns.shape(w,busy:busy)==0 && !(card && Turns.answer(w) != nil)

@@ -2,8 +2,16 @@
 
 Newest first. The full notes of each version, with what was tested, are in [docs/releases](docs/releases).
 
-## 0.23.13 test 5
-What changed since 0.23.12:
+## 0.23.14 test 1
+What changed since 0.23.13:
+- Your newest words come first: what you say while riftdrive works is done before the earlier work goes on.
+- During a task, a sentence riftdrive is not sure about goes to the task at once instead of being held back or waiting for the task to end.
+- More is judged instead of answered with "heard you, but did nothing": a slightly quieter voice when nobody else is heard, one word, the first sentence after Talk.
+- That line appears only for short sentences, and once in half a minute.
+- Stop ends thinking aloud too.
+
+## 0.23.13
+What changed since 0.23.12. First published as 0.23.13 test 5, the same file:
 - A sentence you say again after "heard you, but did nothing" is taken for certain, with a television on too.
 - What riftdrive took by its own rules is handed to the AI model as meant for it, so the model no longer answers it with nothing.
 - One such answer no longer makes riftdrive forget how loud you are, unless a voice as loud as yours is talking on.
